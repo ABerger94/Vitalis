@@ -54,6 +54,9 @@ class ExecutionType(StrEnum):
     #: Computes new values of a unit's variables from its variables and the shared
     #: environment whenever the unit takes a given state transition (unit population).
     TRANSITION_RULE = "transition_rule"
+    #: Computes derived shared environment variables from other environment variables
+    #: whenever an environment input changes (unit population; decision D8).
+    ENVIRONMENT_RULE = "environment_rule"
 
 
 class PortRole(StrEnum):
