@@ -178,6 +178,12 @@ def run_html(record: RunRecord) -> str:
                 "resumed from",
                 "—" if record.resumed_from_s is None else f"t = {record.resumed_from_s:g} s",
             ),
+            (
+                "reused from",
+                "— (simulated)"
+                if record.reused_from is None
+                else f"run {str(record.reused_from)[:8]} (identical inputs; not re-simulated)",
+            ),
             ("result hash", record.result_hash[:16]),
             (
                 "environment",

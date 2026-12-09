@@ -247,3 +247,40 @@ def test_construct_cites_evidence_through_the_dialog(population_window, app) -> 
         if c.bridges.item(r, 0).text() == "ATP -> growth rate"
     )
     assert c.bridges.item(row, 3).text() == "partially_supported"
+
+
+def test_discover_sweep_tab_creates_and_maps_a_sweep(window, app, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from vitalis.ui.workspaces import discover as discover_module
+
+    d = window.discover
+    window.go("Discover")
+    d.experiment_box.setCurrentIndex(d.experiment_box.findText("kcat"))
+    app.processEvents()
+    assert "not a sweep" in d.sweep_status.text()
+    d.sweep_axis1.setText("catalysis.k=nonsense")
+    assert d.create_sweep() is None and "Cannot create" in d.sweep_status.text()
+    d.sweep_axis1.setText("catalysis.k=2:20:3:log 1/s")
+    d.sweep_axis2.setText("S=10,50 uM")
+    d.sweep_name.setText("grid")
+    sweep = d.create_sweep()
+    assert sweep is not None and len(sweep.treatments) == 6
+    project = window.state.project
+    outcomes = project.run_experiment(sweep.id)
+    assert sum(o.record.reused_from is not None for o in outcomes) == 1  # the control
+    window.state.runs_changed.emit()
+    d.experiment_box.setCurrentIndex(d.experiment_box.findText("grid"))
+    app.processEvents()
+    d.sweep_observable.setText("final:P")
+    d.draw_sweep()
+    assert d.grid is not None and d.grid.mean.shape == (3, 2) and d.grid.complete
+    assert d.sweep_image.image is not None and d.sweep_image.image.shape == (3, 2)
+    targets = []
+    window.state.inspect_requested.connect(targets.append)
+    condition = d.select_sweep_point(2, 1)
+    assert condition == "catalysis.k=20 1/s, S=50 uM"
+    assert len(d.curves) == 7  # within MAX_PLOTTED_CONDITIONS every condition is drawn
+    monkeypatch.setattr(discover_module, "MAX_PLOTTED_CONDITIONS", 3)
+    d.redraw()
+    assert set(d.curves) == {"control", condition}
+    assert targets and targets[-1].payload["condition"] == condition
+    assert d.select_sweep_point(5, 5) is None

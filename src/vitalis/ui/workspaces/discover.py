@@ -27,11 +27,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from vitalis.application.experiments import RunOutcome
+from vitalis.application.experiments import ExperimentDefinition, RunOutcome
 from vitalis.discovery.comparisons import compare_conditions, mean_trajectory
 from vitalis.discovery.sensitivity import SensitivityReport, sensitivity_for_experiment
+from vitalis.discovery.sweeps import SweepGrid, make_sweep, parse_axis, sweep_grid
 from vitalis.ui.state import AppState
 from vitalis.ui.widgets import fill_table, heading, make_table, selected_payload
+
+#: Above this many conditions only the control and the selected sweep point are plotted.
+MAX_PLOTTED_CONDITIONS = 12
 
 # Okabe-Ito palette (colour-blind safe)
 PALETTE = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#000000"]
@@ -42,6 +46,9 @@ class DiscoverWorkspace(QWidget):
         super().__init__()
         self.state = state
         self.outcomes: list[RunOutcome] = []
+        self.definition: ExperimentDefinition | None = None
+        self.grid: SweepGrid | None = None
+        self.selected_point: str | None = None
         self.curves: dict[str, Any] = {}
         self._cell_times = np.zeros(0)
         self._pool: ProcessPoolExecutor | None = None
@@ -128,6 +135,7 @@ class DiscoverWorkspace(QWidget):
         self.lineage_summary.setWordWrap(True)
         cells_layout.addWidget(self.lineage_summary)
         self.cells_tab_index = tabs.addTab(cells, "Cells")
+        self.sweep_tab_index = tabs.addTab(self._build_sweep_tab(), "Sweep")
         self.detail_tabs = tabs
         split.addWidget(tabs)
         split.setSizes([460, 260])
@@ -141,6 +149,8 @@ class DiscoverWorkspace(QWidget):
         self.runs.itemSelectionChanged.connect(self._inspect_run)
         self.cell_variable.currentIndexChanged.connect(self.redraw_cells)
         self.cell_time.valueChanged.connect(self.redraw_cells)
+        self.sweep_create.clicked.connect(self.create_sweep)
+        self.sweep_map_button.clicked.connect(self.draw_sweep)
         state.project_changed.connect(self.refresh)
         state.experiments_changed.connect(self.refresh)
         state.runs_changed.connect(self.refresh)
@@ -162,6 +172,10 @@ class DiscoverWorkspace(QWidget):
     def load_experiment(self) -> None:
         project, exp_id = self.state.project, self.experiment_box.currentData()
         self.outcomes = []
+        self.selected_point = None
+        self.definition = (
+            project.load_experiment(exp_id) if project is not None and exp_id is not None else None
+        )
         if project is not None and exp_id is not None:
             for record in project.list_runs(exp_id):
                 if record.status == "completed":
@@ -194,6 +208,7 @@ class DiscoverWorkspace(QWidget):
         if variables and not self.observable.text():
             self.observable.setText(f"final:{variables[-1]}")
         self._load_cells()
+        self.draw_sweep()
         self.redraw()
 
     # -- per-cell data (cell-population runs) ---------------------------------------
@@ -301,7 +316,15 @@ class DiscoverWorkspace(QWidget):
         self.plot.setTitle(f"{variable} — mean ± SD over replicates")
         self.plot.setLabel("left", f"{variable} [{first.unit_of(variable)}]")
         self.plot.setLabel("bottom", f"time [{first.time_unit}]")
-        for i, (condition, runs) in enumerate(self.conditions().items()):
+        grouped = self.conditions()
+        if len(grouped) > MAX_PLOTTED_CONDITIONS and self.definition is not None:
+            keep = {self.definition.control.name, self.selected_point}
+            grouped = {c: runs for c, runs in grouped.items() if c in keep}
+            self.plot.setTitle(
+                f"{variable} — control and the selected sweep point "
+                f"({len(self.conditions())} conditions; pick one on the Sweep map)"
+            )
+        for i, (condition, runs) in enumerate(grouped.items()):
             color = PALETTE[i % len(PALETTE)]
             results = [o.result for o in runs]
             try:
@@ -384,6 +407,167 @@ class DiscoverWorkspace(QWidget):
             ],
         )
         self.state.status_message.emit(f"Compared {comparison.observable} [{comparison.unit}]")
+
+    # -- two-parameter sweeps ----------------------------------------------------------
+    def _build_sweep_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        create = QHBoxLayout()
+        self.sweep_name = QLineEdit()
+        self.sweep_name.setPlaceholderText("sweep name")
+        self.sweep_axis1 = QLineEdit()
+        self.sweep_axis1.setPlaceholderText("catalysis.k=1:20:5:log 1/s")
+        self.sweep_axis2 = QLineEdit()
+        self.sweep_axis2.setPlaceholderText("S=10,50,100 uM (optional)")
+        self.sweep_create = QPushButton("Create sweep from this experiment")
+        for w in (
+            QLabel("Axis 1"),
+            self.sweep_axis1,
+            QLabel("Axis 2"),
+            self.sweep_axis2,
+            QLabel("Name"),
+            self.sweep_name,
+            self.sweep_create,
+        ):
+            create.addWidget(w, 1 if isinstance(w, QLineEdit) else 0)
+        layout.addLayout(create)
+        show = QHBoxLayout()
+        self.sweep_observable = QLineEdit()
+        self.sweep_observable.setPlaceholderText("final:P, auc:S, time_to(0.5):P")
+        self.sweep_map_button = QPushButton("Map observable")
+        self.sweep_status = QLabel()
+        self.sweep_status.setWordWrap(True)
+        show.addWidget(QLabel("Observable"))
+        show.addWidget(self.sweep_observable, 1)
+        show.addWidget(self.sweep_map_button)
+        show.addWidget(self.sweep_status, 2)
+        layout.addLayout(show)
+        self.sweep_plot = pg.PlotWidget()
+        self.sweep_plot.setAspectLocked(False)
+        self.sweep_image = pg.ImageItem(axisOrder="row-major")
+        self.sweep_plot.addItem(self.sweep_image)
+        self.sweep_colorbar = pg.ColorBarItem(
+            colorMap=pg.colormap.get("viridis"), interactive=False, width=12
+        )
+        self.sweep_colorbar.setImageItem(self.sweep_image, insert_in=self.sweep_plot.getPlotItem())
+        self.sweep_marker = pg.ScatterPlotItem(
+            size=14, symbol="s", pen=pg.mkPen("#D55E00", width=2.5), brush=pg.mkBrush(None)
+        )
+        self.sweep_plot.addItem(self.sweep_marker)
+        self.sweep_image.mouseClickEvent = self._sweep_clicked
+        layout.addWidget(self.sweep_plot, 1)
+        return tab
+
+    def create_sweep(self) -> ExperimentDefinition | None:
+        """Branch the selected experiment into a sweep over one or two axes."""
+        project, base = self.state.project, self.definition
+        if project is None or base is None:
+            return None
+        try:
+            axes = [parse_axis(t.text()) for t in (self.sweep_axis1, self.sweep_axis2) if t.text()]
+            name = self.sweep_name.text().strip() or f"{base.name} sweep"
+            sweep = make_sweep(base, name, axes)
+        except ValueError as exc:
+            self.sweep_status.setText(f"Cannot create the sweep: {exc}")
+            return None
+        project.save_experiment(sweep)
+        self.state.experiments_changed.emit()
+        self.state.status_message.emit(
+            f"Created sweep '{sweep.name}' with {len(sweep.treatments)} grid points; "
+            "run it from Simulate (identical runs are reused)"
+        )
+        return sweep
+
+    def draw_sweep(self) -> None:
+        project, definition = self.state.project, self.definition
+        self.grid = None
+        self.sweep_image.clear()
+        self.sweep_marker.clear()
+        if project is None or definition is None or not definition.sweep:
+            self.sweep_status.setText(
+                "This experiment is not a sweep. Describe one or two axes above to create one."
+            )
+            return
+        spec = self.sweep_observable.text().strip() or self.observable.text().strip()
+        if not spec:
+            self.sweep_status.setText("Enter an observable to map.")
+            return
+        self.sweep_observable.setText(spec)
+        try:
+            grid = sweep_grid(project, definition.id, spec)
+        except Exception as exc:
+            self.sweep_status.setText(f"Cannot map {spec}: {exc}")
+            return
+        self.grid = grid
+        mean = grid.mean if grid.mean.ndim == 2 else grid.mean.reshape(-1, 1)
+        finite = mean[np.isfinite(mean)]
+        if finite.size:
+            image = np.where(np.isfinite(mean), mean, np.nan)
+            self.sweep_image.setImage(image, autoLevels=False)
+            lo, hi = float(finite.min()), float(finite.max())
+            self.sweep_colorbar.setLevels((lo, hi if hi > lo else lo + 1e-12))
+        self.sweep_image.setRect(0, 0, mean.shape[1], mean.shape[0])
+        rows = grid.axes[0]
+        cols = grid.axes[1] if len(grid.axes) > 1 else None
+        left, bottom = self.sweep_plot.getAxis("left"), self.sweep_plot.getAxis("bottom")
+        left.setTicks([[(i + 0.5, f"{q.value:g}") for i, q in enumerate(rows.values)]])
+        left.setLabel(f"{rows.reference} [{rows.values[0].unit}]")
+        if cols is not None:
+            bottom.setTicks([[(j + 0.5, f"{q.value:g}") for j, q in enumerate(cols.values)]])
+            bottom.setLabel(f"{cols.reference} [{cols.values[0].unit}]")
+        else:
+            bottom.setTicks([[]])
+            bottom.setLabel("")
+        self.sweep_plot.setTitle(f"{grid.observable} [{grid.unit}] — mean over replicates")
+        self.sweep_plot.autoRange()
+        missing = int((grid.n == 0).sum())
+        control = "" if not np.isfinite(grid.control_mean) else f"{grid.control_mean:.4g}"
+        self.sweep_status.setText(
+            f"{grid.mean.size} grid points"
+            + (f", {missing} without completed runs" if missing else "")
+            + (f"; control {control} {grid.unit}" if control else "")
+            + ". Click a cell to inspect its runs."
+        )
+        if self.selected_point is not None:
+            self._mark_point(self.selected_point)
+
+    def _sweep_clicked(self, event: Any) -> None:
+        pos = event.pos()
+        self.select_sweep_point(int(pos.y()), int(pos.x()))
+        event.accept()
+
+    def select_sweep_point(self, row: int, col: int = 0) -> str | None:
+        """Select a grid cell: plot its trajectories and open the inspector on them."""
+        grid = self.grid
+        if grid is None:
+            return None
+        names = grid.conditions if grid.conditions.ndim == 2 else grid.conditions.reshape(-1, 1)
+        if not (0 <= row < names.shape[0] and 0 <= col < names.shape[1]):
+            return None
+        condition = str(names[row, col])
+        self.selected_point = condition
+        self._mark_point(condition)
+        mean = grid.mean.reshape(names.shape)[row, col]
+        se = grid.se.reshape(names.shape)[row, col]
+        n = int(grid.n.reshape(names.shape)[row, col])
+        value = "no completed runs" if n == 0 else f"{mean:.4g} {grid.unit}"
+        if n > 1:
+            value += f" ± {se:.2g} (SE, n={n})"
+        self.sweep_status.setText(f"{condition}: {value}")
+        self.redraw()
+        if condition in self.curves:
+            self.inspect_curve(condition)
+        return condition
+
+    def _mark_point(self, condition: str) -> None:
+        grid = self.grid
+        if grid is None:
+            return
+        names = grid.conditions if grid.conditions.ndim == 2 else grid.conditions.reshape(-1, 1)
+        hits = np.argwhere(names == condition)
+        if hits.size:
+            r, c = hits[0]
+            self.sweep_marker.setData([c + 0.5], [r + 0.5])
 
     # -- sensitivity in a worker process ----------------------------------------------
     def start_sensitivity(self) -> None:

@@ -276,7 +276,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     with Project.open(args.project) as project:
         exp = _find_experiment(project, args.experiment)
         if args.workers > 1:
-            outcomes = project.run_experiment(exp, workers=args.workers, only_missing=True)
+            outcomes = project.run_experiment(
+                exp, workers=args.workers, only_missing=True, reuse=not args.no_reuse
+            )
         else:
 
             def show(event: dict[str, object]) -> None:
@@ -288,13 +290,22 @@ def cmd_run(args: argparse.Namespace) -> int:
                         f"[{index}/{event['total']}] "
                         f"{event['condition']} #{event['replicate']}{note}"
                     )
+                elif event["kind"] == "run_finished" and event.get("reused_from"):
+                    print(
+                        f"  reused {event['condition']} #{event['replicate']} "
+                        f"from run {str(event['reused_from'])[:8]}"
+                    )
 
             outcomes = project.execute_runs(
-                exp, checkpoint_every=args.checkpoint_every, on_event=show
+                exp,
+                checkpoint_every=args.checkpoint_every,
+                on_event=show,
+                reuse=not args.no_reuse,
             )
         failed = [o for o in outcomes if o.record.status != "completed"]
+        reused = sum(1 for o in outcomes if o.record.reused_from is not None)
         print(
-            f"recorded {len(outcomes)} runs ({len(failed)} failed); "
+            f"recorded {len(outcomes)} runs ({reused} reused, {len(failed)} failed); "
             f"{len(project.missing_runs(exp))} still missing"
         )
     return 1 if failed else 0
@@ -345,6 +356,77 @@ def cmd_sensitivity(args: argparse.Namespace) -> int:
             bar = "#" * min(40, round(abs(e.normalized) * 20)) if np.isfinite(e.normalized) else ""
             se = f" ± {e.normalized_se:.4f}" if e.normalized_se is not None else ""
             print(f"  {e.parameter:<32} {e.normalized:+9.4f}{se:<11}  {bar}")
+    return 0
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    """Create a sweep experiment from a base experiment (it is not run)."""
+    from vitalis.application.projects import Project
+    from vitalis.discovery.sweeps import make_sweep, parse_axis
+
+    try:
+        axes = [parse_axis(a) for a in args.axis]
+    except ValueError as exc:
+        print(f"error: {exc}")
+        return 2
+    with Project.open(args.project) as project:
+        base = project.load_experiment(_find_experiment(project, args.base))
+        try:
+            sweep = make_sweep(base, args.name, axes)
+        except ValueError as exc:
+            print(f"error: {exc}")
+            return 2
+        project.save_experiment(sweep)
+        shape = " x ".join(str(len(a.values)) for a in axes)
+        print(
+            f"created sweep '{sweep.name}' ({sweep.id}): {shape} grid, "
+            f"{len(sweep.treatments)} treatments + control, "
+            f"{len(project.missing_runs(sweep.id))} runs to execute"
+        )
+        print(f"next: vitalis run {args.project} {sweep.id}")
+    return 0
+
+
+def _fmt(value: float, se: float) -> str:
+    if not np.isfinite(value):
+        return "-"
+    return f"{value:.4g}" + (f"±{se:.2g}" if np.isfinite(se) else "")
+
+
+def cmd_sweep_map(args: argparse.Namespace) -> int:
+    """Print (or export) an observable over a sweep's grid."""
+    from vitalis.application.projects import Project
+    from vitalis.discovery.sweeps import sweep_grid
+
+    with Project.open(args.project) as project:
+        try:
+            grid = sweep_grid(project, _find_experiment(project, args.sweep), args.observable)
+        except ValueError as exc:
+            print(f"error: {exc}")
+            return 2
+    if args.csv is not None:
+        Path(args.csv).write_text(grid.to_csv())
+        print(f"wrote {args.csv}")
+        return 0
+    print(
+        f"{grid.observable} ({grid.unit or '?'}); "
+        f"control {_fmt(grid.control_mean, grid.control_se)}"
+    )
+    if len(grid.axes) == 2:
+        rows, cols = grid.axes
+        width = 14
+        print(f"{rows.reference + ' \\ ' + cols.reference:<{width + 4}}"
+              + "".join(f"{q.value:>{width}g}" for q in cols.values))  # fmt: skip
+        for i, q in enumerate(rows.values):
+            cells = "".join(f"{_fmt(grid.mean[i, j], grid.se[i, j]):>{width}}"
+                            for j in range(len(cols.values)))  # fmt: skip
+            print(f"{q.value:<{width + 4}g}{cells}")
+    else:
+        for idx in np.ndindex(grid.conditions.shape):
+            cell = _fmt(float(grid.mean[idx]), float(grid.se[idx]))
+            print(f"  {grid.conditions[idx]:<40} {cell}")
+    if not grid.complete:
+        print(f"{int((grid.n == 0).sum())} grid points have no completed runs yet")
     return 0
 
 
@@ -450,6 +532,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="checkpoint every N observations (sequential mode)",
     )
+    ru.add_argument(
+        "--no-reuse",
+        action="store_true",
+        help="re-simulate even when an identical completed run exists",
+    )
     ru.set_defaults(func=cmd_run)
 
     mv = sub.add_parser("versions", help="list the saved versions of a model")
@@ -490,6 +577,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="replicates for stochastic models (default: the experiment's replicates)",
     )
     se.set_defaults(func=cmd_sensitivity)
+
+    sw = sub.add_parser("sweep", help="create a parameter sweep experiment from a base experiment")
+    sw.add_argument("project", type=Path)
+    sw.add_argument("base", help="base experiment id, id prefix or name")
+    sw.add_argument("name", help="name of the new sweep experiment")
+    sw.add_argument(
+        "--axis",
+        action="append",
+        required=True,
+        metavar="SPEC",
+        help="REF=START:STOP:NUM[:log] UNIT or REF=V1,V2,... UNIT (repeat for a 2-D sweep)",
+    )
+    sw.set_defaults(func=cmd_sweep)
+
+    sm = sub.add_parser("sweep-map", help="show an observable over a sweep's grid")
+    sm.add_argument("project", type=Path)
+    sm.add_argument("sweep", help="sweep experiment id, id prefix or name")
+    sm.add_argument(
+        "-o", "--observable", required=True, help="e.g. 'final:P', 'auc:S' or 'time_to(0.5):P'"
+    )
+    sm.add_argument("--csv", type=Path, help="write the grid as CSV instead of printing it")
+    sm.set_defaults(func=cmd_sweep_map)
 
     isb = sub.add_parser(
         "import-sbml", help="import an SBML model (needs the 'sbml' extra); reports issues"

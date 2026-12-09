@@ -13,6 +13,13 @@ than silently tolerated.
 | Run record (seed, versions, solver, provenance, result hash) | `runs.record_json` in `project.db` | indexed columns for querying | Pydantic validation |
 | Observation data | `experiments/<id>/results/<run>.parquet` | — | data hash in file metadata **and** in run record |
 | Audit trail | `audit_log` table | — | append-only by convention |
+| Run key (content key for reuse) | derived from the run record and its experiment | `run_keys` table (schema v2) | recomputed and backfilled on open; a reuse still verifies the source's data hash |
+| Observable values | derived from the observation data | `observable_cache` table (schema v2) | keyed by immutable run id and normalized spec; safe to delete |
+
+A **reused run** (`reused_from` set) has its own run record but shares the source run's
+Parquet file. Its data hash is the source's and is verified on every load. The two cache
+tables are indexes, never sources: deleting them loses no science, and they are rebuilt
+(run keys on open, observables on demand).
 
 Rules:
 
