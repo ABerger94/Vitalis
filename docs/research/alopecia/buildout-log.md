@@ -1,0 +1,36 @@
+# Alopecia platform buildout log
+
+The resume point for the campaign in [full-buildout-plan.md](full-buildout-plan.md).
+One entry per milestone: what shipped, tests run, assumptions introduced, blockers,
+deviations from the plan and why. Newest entries last.
+
+## Campaign setup (2026-12-09)
+
+Owner decisions on the plan review:
+
+- Work continues on `claude/vitalis-tech-spec-9v0fnm`, kept in sync with `main`.
+- One pull request per milestone.
+- The assistant may perform **bibliographic** verification of references against
+  Europe PMC / PubMed. That checks that a publication exists as cited; it does not
+  assess whether the publication supports a claim (an evidence assessment, recorded with
+  the citing component) and it is never a biological review.
+
+Plan corrections made on review (see the plan's diff): section cross-references (§11 →
+§13), branch and PR protocol, the UNIT_POPULATION engine path (shares the agent engine's
+exact-event core, selected by representation), A7 ordering before A4, the A4
+sensitivity test's precondition, A3 tissue mechanisms built on demand, frozen targets
+for A5, and D3 designed in A2.
+
+Environment: Europe PMC (`www.ebi.ac.uk`) and PubMed E-utilities
+(`eutils.ncbi.nlm.nih.gov`) were added to the session's network allowlist with the
+owner's approval.
+
+Reference registry: R1–R8, R10 and R11 bibliographically verified against Europe PMC
+(R9 was already verified by the owner). All 11 matched as cited; full citations and
+identifiers are in [references.md](references.md). No evidence assessment yet.
+
+## A2 — Healthy follicle cycle and telogen effluvium
+
+*In progress.* Next: Phase 0 deliverables 0.1 (`follicle-cycle-spec.md`) and 0.3
+(`validation-targets.md`), with parameter values taken only from sources whose text has
+been read, then `decisions.md` (D1–D5).

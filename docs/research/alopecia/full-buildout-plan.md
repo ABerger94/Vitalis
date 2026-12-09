@@ -29,12 +29,13 @@ Where a human expert, a licensed dataset, or a verified source is unavailable, t
 
 ## 2. Execution protocol (how Claude runs this)
 
-- **Branch:** one campaign branch, `claude/alopecia-platform-buildout`, off current `main`.
+- **Branch:** `claude/vitalis-tech-spec-9v0fnm`, kept in sync with `main` (owner decision 2026-12-09; replaces the separate campaign branch).
 - **Rhythm per milestone:** implement → targeted tests → full-suite spot check → update docs → commit. Commit messages name the milestone (e.g. `A3: typed tissue state and UNIT_POPULATION engine`).
-- **Do not stop between milestones** for approval or redesign. Stop only on: a hard regression that cannot be fixed within the milestone's scope, a missing decision listed in §11 that blocks correctness, or a source/licence blocker. Record the blocker in `docs/research/alopecia/buildout-log.md` and continue with the next unblocked milestone.
+- **Do not stop between milestones** for approval or redesign. Stop only on: a hard regression that cannot be fixed within the milestone's scope, a missing decision listed in §13 that blocks correctness, or a source/licence blocker. Record the blocker in `docs/research/alopecia/buildout-log.md` and continue with the next unblocked milestone.
 - **Keep a buildout log** (`docs/research/alopecia/buildout-log.md`): per milestone — what shipped, tests run and results, assumptions introduced, blockers, deviations from this plan and why.
 - **CI green at every commit.** If CI and local disagree (cf. the Sprint 8 SIMD golden-test issue), diagnose to root cause; never loosen a golden test to make CI pass — scope bit-exactness to the recording environment per the established precedent and require 1e-9 agreement elsewhere.
-- **Final deliverable:** one PR from the campaign branch with the full test suite passing, plus the final report in §12.
+- **Pull requests:** one PR per milestone (owner decision 2026-12-09), each with the full test suite passing and its buildout-log entry. The final PR (A10) carries the final report in §12.
+- **Resume point:** a campaign this size spans several sessions. Every milestone ends committed, pushed and logged in `buildout-log.md`, which is where the next session resumes.
 
 ## 3. Milestone map
 
@@ -50,7 +51,7 @@ Where a human expert, a licensed dataset, or a verified source is unavailable, t
 | A9 | Research interface (Hair Biology area) | A8 |
 | A10 | Validation hardening, performance, release + final report | All |
 
-A7 may run in parallel with A4–A6. Everything else is sequential.
+A7's evidence-context completion and calibration tooling are done before A4 (A4–A6 need sourced, calibrated parameters); its dataset registry may run in parallel with A4–A6. Everything else is sequential.
 
 ## 4. Milestone A2 — Healthy follicle cycle + telogen effluvium
 
@@ -60,19 +61,19 @@ Execute the Sprint A2 plan as written. Summary of its non-negotiables:
 - **Domain:** categorical state variables on `StateVariableSpec` (kind + values, never encoded as concentrations); `accepts_state_unit` extended for UNIT_POPULATION only (declared dimensions: time, length, dimensionless); `Representation.UNIT_POPULATION` routed in `simulation/factory.py`.
 - **Persistent per-follicle state is mandatory:** identity, cycle count, and cumulative variables survive transitions; only explicitly declared phase-local state (time-in-phase) resets. Transition mechanisms declare reset/carry-forward behavior explicitly.
 - **Mechanisms:** `ExecutionType.STATE_TRANSITION` + `domain/mechanisms/library/hair_cycle.py`; hazards λ(a) = f(a)/S(a) for age-dependent durations, Erlang method-of-stages as the alternative; the spec (0.1) chooses per phase, not convenience.
-- **Engine:** competing transitions in the agent engine via integrated hazards + Exp(1) thresholds + relative-hazard cause selection; fresh threshold after each event; existing cell-population path untouched and bit-identical.
-- **Interventions:** parameter targets + `until` on `Intervention`, with overlap/composition semantics defined and tested before use (see §11, decision D3).
+- **Engine:** competing transitions in a UNIT_POPULATION execution path that shares the agent engine's exact-event core (selected by representation, never by re-routing existing models), via integrated hazards + Exp(1) thresholds + relative-hazard cause selection; fresh threshold after each event; existing cell-population path untouched and bit-identical.
+- **Interventions:** parameter targets + `until` on `Intervention`, with overlap/composition semantics defined and tested before use (see §13, decision D3).
 - **Models:** `biology/hair/cycle.py` (healthy human scalp), `biology/hair/telogen_effluvium.py` (transient trigger → emergent delayed shedding → recovery; the lag is an output to test, never a hardcoded constant).
 - **Tests:** renewal-theory oracle (stationary fractions d_i / Σd_j; shedding rate N / Σd_j; exogen semantics per 0.1), KS distribution tests incl. censored observations, textbook baseline consistency (~91/1/8%, ~83 hairs/day at 100k follicles — consistency check only), persistent-history tests, full bit-identical regression gate.
 
-**Exit gate:** healthy model reproduces the oracle and the textbook consistency check; TE response emerges from transitions and is compared against held-out targets; regression suite bit-identical.
+**Exit gate:** healthy model reproduces the oracle and the textbook consistency check; TE response emerges from transitions and is compared against held-out targets (or, where no held-out human data exist, the gap is recorded as a blocker in `validation-targets.md`, never filled with invented targets); regression suite bit-identical.
 
 ## 5. Milestone A3 — Typed tissue state + compartment foundation
 
 - **Typed state variables (general):** extend the domain so a state variable declares a physical dimension and semantic type — continuous scalar, continuous vector (only where justified), discrete count, categorical, boolean, event-driven. Each carries unit/dimension, valid range, non-negativity where appropriate, initial condition, optional uncertainty, evidence references. The compiler validates units and mechanism compatibility before execution. Do not weaken existing dimensional validation to make hair models compile.
 - **Compartments:** follicle as a compartment graph (bulge/stem-cell niche, hair germ, bulb, dermal papilla, outer root sheath, inner root sheath, perifollicular tissue, surrounding dermis) with explicit containment and interaction relationships. Compartments hold local environment variables and compartment-level signaling.
 - **Cell populations:** the §3.1 ontology as composable population definitions (follicular epithelial, mesenchymal, supporting structures, immune populations) — a follicle includes only the populations a model declares; disease modules may add their own.
-- **Tissue mechanisms:** extend mechanism contracts with tissue execution semantics — cell migration, recruitment, differentiation, activation, cell-state transitions, compartment transport, matrix deposition, matrix degradation, tissue injury, tissue repair, localized signaling. Each declares supported representations, parameters, units, assumptions, limitations, validation requirements. The existing SPATIAL category is not evidence spatial execution exists; do not treat it as such.
+- **Tissue mechanisms (built on demand):** each kind below is implemented when the first disease milestone needs it, not ahead of use. Extend mechanism contracts with tissue execution semantics — cell migration, recruitment, differentiation, activation, cell-state transitions, compartment transport, matrix deposition, matrix degradation, tissue injury, tissue repair, localized signaling. Each declares supported representations, parameters, units, assumptions, limitations, validation requirements. The existing SPATIAL category is not evidence spatial execution exists; do not treat it as such.
 - **Delayed/event-driven mechanisms:** scheduled transitions, state-dependent events, threshold triggers, delayed effects, stochastic transition probabilities, event cancellation/rescheduling — all checkpoint-safe and deterministic under fixed seed and model.
 - **State carried across cycles (the AGA hook):** a per-follicle structural state (follicle diameter, shaft diameter, anagen-duration modifier) that transition rules may update at cycle re-entry. A3 builds the mechanism; A4 uses it for miniaturization.
 
@@ -83,7 +84,7 @@ Execute the Sprint A2 plan as written. Summary of its non-negotiables:
 - **Mechanisms:** local androgen conversion (testosterone → DHT via 5-alpha-reductase activity), androgen receptor abundance/activation, dermal papilla response, downstream growth/inhibitory signaling, Wnt-related growth regulation, TGF-β/BMP interactions where evidence supports them. Androgen exposure and tissue sensitivity are separate variables — systemic concentration alone never determines follicle behavior.
 - **Miniaturization:** progressive, per-follicle, carried across cycles via the A3 structural state: each anagen re-entry applies the modeled diameter/duration change; heterogeneity and regional susceptibility are parameters, not global constants.
 - **Observables:** follicle diameter distribution, hair shaft diameter distribution, anagen duration, growth output, functional follicle count.
-- **Sensitivity:** local sensitivity + the parameter sweep machinery on the DHT pathway; the expected qualitative result (DHT-pathway parameters among the dominant sensitivity drivers) is a test of the model, not an input.
+- **Sensitivity:** local sensitivity + the parameter sweep machinery on the DHT pathway; the expected qualitative result (DHT-pathway parameters among the dominant sensitivity drivers) is a test of the model, not an input. It is only a test if the model also contains competing, independently sourced growth drivers (Wnt, TGF-β/BMP, regional susceptibility); a model whose only driver is DHT makes the result tautological.
 - **Model card:** `docs/research/alopecia/models/aga.md` — mechanism graph, assumptions, limitations, parameter provenance, validation status.
 
 **Exit gate:** miniaturization emerges over successive cycles from the mechanism (never scripted per-cycle); direction of anagen shortening under elevated DHT signaling matches the sourced expectation in 0.1/0.3 or the discrepancy is documented with analysis.
@@ -94,7 +95,7 @@ Execute the Sprint A2 plan as written. Summary of its non-negotiables:
 - **Areata module** (`biology/hair/diseases/areata.py`): follicular immune privilege as an explicit state; privilege collapse, cytotoxic recruitment, follicular stress/dystrophy, premature cycle transitions.
 - **Observables:** perifollicular immune-cell abundance, inflammatory signaling level, follicle viability, cycle-phase distribution, recovery after immune activity decreases, relapse under renewed inflammatory conditions (both directions must be simulatable).
 
-**Exit gate:** privilege collapse → attack → shedding and remission → recovery both reproduce qualitatively against sourced targets; relapse is demonstrable under re-challenge.
+**Exit gate:** privilege collapse → attack → shedding and remission → recovery both reproduce against targets frozen in `validation-targets.md` before the milestone starts (each target states its acceptance criterion, or is recorded as blocked for lack of human data); relapse is demonstrable under re-challenge.
 
 ## 8. Milestone A6 — Effluvium, injury, scarring + fibrosis
 
@@ -152,7 +153,7 @@ Record each in `docs/research/alopecia/decisions.md` with rationale, and proceed
 
 - **D1 — Exogen:** phase vs shedding event at end of telogen. Default: event, unless 0.1's sources support a finite-duration phase. (Changes the renewal-oracle denominator — the test must match the choice.)
 - **D2 — Duration distributions per phase:** age-dependent hazard vs Erlang stages, per phase, from sources; convenience is not a rationale.
-- **D3 — Intervention overlap:** default — overlapping interventions on the same parameter are rejected at validation unless the model explicitly declares a composition rule; simultaneous start/end ordering is start-before-end at equal timestamps; checkpoint restore reconstructs the active set deterministically.
+- **D3 — Intervention overlap:** designed in A2 together with `until`, because A8 combinations depend on it. Default — overlapping interventions on the same parameter are rejected at validation unless the model explicitly declares a composition rule; simultaneous start/end ordering is start-before-end at equal timestamps; checkpoint restore reconstructs the active set deterministically.
 - **D4 — Environment semantics:** default — declared shared parameters, static or externally time-varying per experiment; no follicle-to-follicle coupling in this campaign.
 - **D5 — Statistical tolerances:** simulation-vs-oracle tolerances derived from sampling error (standard errors / KS), stated in the test, never round-number percentages.
 
