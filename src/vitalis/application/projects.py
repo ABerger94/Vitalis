@@ -41,6 +41,11 @@ from vitalis.data.results_store import read_result, write_result
 from vitalis.domain.identifiers import new_id, utc_now
 from vitalis.domain.mechanisms.registry import MechanismRegistry, default_registry
 from vitalis.domain.model import ModelDefinition
+from vitalis.domain.provenance import (
+    SoftwareEnvironment,
+    observable_code_fingerprint,
+    simulation_code_fingerprint,
+)
 from vitalis.graph.serialization import canonical_json
 from vitalis.simulation.checkpoints import Checkpoint
 from vitalis.simulation.engine import RunControl
@@ -70,7 +75,6 @@ class Project:
         self.db = ProjectDatabase(root / "project.db")
         if not self.db.integrity_ok():
             raise ProjectError(f"project database at {root} failed its integrity check")
-        self._index_run_keys()
 
     # -- lifecycle -------------------------------------------------------------------------
     @classmethod
@@ -264,10 +268,10 @@ class Project:
                     r.finished_at.isoformat(),
                 ),
             )
-            if r.status == "completed":
+            key = self._key_for_recording(definition, r)
+            if key is not None:
                 conn.execute(
-                    "INSERT INTO run_keys(run_id, run_key) VALUES (?, ?)",
-                    (str(r.id), self._key_of(definition, r)),
+                    "INSERT INTO run_keys(run_id, run_key) VALUES (?, ?)", (str(r.id), key)
                 )
             detail = f"{r.condition}#{r.replicate} {r.status}"
             if r.reused_from is not None:
@@ -276,37 +280,29 @@ class Project:
         return RunOutcome(record=r, result=outcome.result)
 
     # -- reuse of identical runs ---------------------------------------------------------
-    @staticmethod
-    def _key_of(definition: ExperimentDefinition, record: RunRecord) -> str:
-        return definition.run_key(
-            record.condition,
-            record.seed,
-            record.mechanism_versions,
-            record.environment.vitalis_version,
-        )
+    def _key_for_recording(self, definition: ExperimentDefinition, r: RunRecord) -> str | None:
+        """The run key to index ``r`` under, or None if it must never be reused.
 
-    def _index_run_keys(self) -> None:
-        """Give completed runs recorded before run keys existed (schema v1) their key."""
-        rows = self.db.query(
-            "SELECT r.record_json FROM runs r LEFT JOIN run_keys k ON k.run_id = r.id "
-            "WHERE k.run_id IS NULL AND r.status = 'completed'"
+        Only results this process can vouch for are indexed: a run just simulated here, from
+        the start, by the current code (a run completed from a checkpoint may have been
+        partly computed by other code), or a reuse, which inherits its source's key.
+        """
+        if r.status != "completed":
+            return None
+        if r.reused_from is not None:
+            rows = self.db.query(
+                "SELECT run_key FROM run_keys WHERE run_id = ?", (str(r.reused_from),)
+            )
+            return str(rows[0]["run_key"]) if rows else None
+        if r.resumed_from_s is not None or r.environment != SoftwareEnvironment.capture():
+            return None
+        return definition.run_key(
+            r.condition,
+            r.seed,
+            r.mechanism_versions,
+            r.environment,
+            simulation_code_fingerprint(),
         )
-        if not rows:
-            return
-        definitions: dict[UUID, ExperimentDefinition | None] = {}
-        keys = []
-        for row in rows:
-            record = RunRecord.model_validate_json(row["record_json"])
-            if record.experiment_id not in definitions:
-                try:
-                    definitions[record.experiment_id] = self.load_experiment(record.experiment_id)
-                except (ProjectError, OSError, ValueError):
-                    definitions[record.experiment_id] = None
-            definition = definitions[record.experiment_id]
-            if definition is not None:
-                keys.append((str(record.id), self._key_of(definition, record)))
-        with self.db.transaction() as conn:
-            conn.executemany("INSERT INTO run_keys(run_id, run_key) VALUES (?, ?)", keys)
 
     def find_reusable(
         self,
@@ -321,7 +317,13 @@ class Project:
         mechanisms = mechanism_records(model, self.registry)
         if mechanisms is None:
             return None
-        key = definition.run_key(condition, seed, mechanisms, __version__)
+        key = definition.run_key(
+            condition,
+            seed,
+            mechanisms,
+            SoftwareEnvironment.capture(),
+            simulation_code_fingerprint(),
+        )
         rows = self.db.query(
             "SELECT r.id FROM run_keys k JOIN runs r ON r.id = k.run_id "
             "WHERE k.run_key = ? AND r.status = 'completed' ORDER BY r.finished_at LIMIT 1",
@@ -361,8 +363,9 @@ class Project:
         cached in the project database: runs are immutable, so a value never goes stale."""
         from vitalis.discovery.metrics import Observable
 
-        spec = str(Observable.parse(observable))
-        obs = Observable.parse(spec)
+        obs = Observable.parse(observable)
+        # keyed by the evaluating code too: a fix to an observable never serves old values
+        spec = f"{obs}@{observable_code_fingerprint()[:16]}"
         records = [r for r in self.list_runs(experiment_id) if r.status == "completed"]
         cached = {
             row["run_id"]: row["value"]

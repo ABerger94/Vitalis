@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import platform
 import sys
+from pathlib import Path
 
 import numpy as np
 import scipy
@@ -52,3 +55,44 @@ def numpy_simd_dispatch() -> list[str]:
     except ImportError:  # pragma: no cover - private API moved
         return []
     return sorted(k for k in __cpu_dispatch__ if __cpu_features__.get(k))
+
+
+#: Subpackages whose code cannot change a simulation's result (presentation, analysis of
+#: stored results, file-format translation). Everything else in the package can.
+_NON_SIMULATION = frozenset({"ui", "app", "discovery", "interop"})
+
+
+def _hash_files(paths: list[Path], root: Path) -> str:
+    h = hashlib.sha256()
+    for path in sorted(paths):
+        h.update(path.relative_to(root).as_posix().encode())
+        h.update(b"\0")
+        h.update(path.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+@functools.cache
+def simulation_code_fingerprint() -> str:
+    """Hash of the source of every module that can affect a simulation's result.
+
+    The VITALIS version alone does not identify the code: an editable (development)
+    install changes without a version bump. Run reuse requires this fingerprint to match,
+    so results computed by different code are never served as if computed by this code.
+    """
+    root = Path(vitalis.__file__).resolve().parent
+    files = [
+        f
+        for f in root.rglob("*.py")
+        if f.relative_to(root).parts[0] not in _NON_SIMULATION and "__pycache__" not in f.parts
+    ]
+    return _hash_files(files, root)
+
+
+@functools.cache
+def observable_code_fingerprint() -> str:
+    """Hash of the code that evaluates observables on stored results (see
+    :func:`simulation_code_fingerprint`); cached observable values are keyed by it."""
+    root = Path(vitalis.__file__).resolve().parent
+    files = [root / "discovery" / "metrics.py", root / "data" / "results_store.py"]
+    return _hash_files(files, root)

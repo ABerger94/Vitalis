@@ -16,7 +16,7 @@ from pathlib import Path
 
 from vitalis.domain.identifiers import utc_now
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS models (
@@ -62,8 +62,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 """
 
-#: Schema v2 (Sprint 8): caches. Both are derived data that can be rebuilt from run
-#: records and result files; deleting them loses nothing.
+#: Schema v2 (Sprint 8): caches; schema v3 changes their keys, not their layout. Both
+#: are derived data that can be rebuilt from run records and result files; deleting them
+#: loses nothing.
 #: * run_keys: each completed run's run key (see ExperimentDefinition.run_key), so an
 #:   identical simulation can be reused instead of executed again;
 #: * observable_cache: observable values computed from stored results.
@@ -101,6 +102,13 @@ class ProjectDatabase:
             self._conn.executescript(f"BEGIN;{_SCHEMA}COMMIT;")
         if version < 2:
             self._conn.executescript(f"BEGIN;{_SCHEMA_V2}COMMIT;")
+        if version == 2:
+            # v3: run keys include the environment and a fingerprint of the simulation code,
+            # and cached observables the evaluating code. Keys and values from v2 cannot be
+            # vouched for, so they are dropped (the runs themselves are untouched).
+            self._conn.executescript(
+                "BEGIN;DELETE FROM run_keys;DELETE FROM observable_cache;COMMIT;"
+            )
         if version < SCHEMA_VERSION:
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
