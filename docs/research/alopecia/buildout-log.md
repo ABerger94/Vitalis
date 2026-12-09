@@ -343,3 +343,4 @@ into this branch. Its A7 implications are carried forward:
 - the TE recovery candidates stay **not adopted** until entered as held-out targets.
 
 **Next:** A6 (effluvium, injury and scarring modules, and fibrosis).
+- Merged to `main` as PR #10 (2026-12-09).
