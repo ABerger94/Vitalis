@@ -24,7 +24,8 @@
 ### Remaining
 - [ ] Audit all mechanism parameters for strict versus non-strict positivity requirements.
 - [x] Validate bridge outputs against target parameter domains at runtime, with actionable diagnostics.
-- [ ] Detect non-finite initial states, fluxes, derivatives, and solver results. (Bridge outputs and derivative results are now guarded.)
+- [x] Detect non-finite fluxes, derivatives, and solver result arrays at runtime.
+- [ ] Add explicit preflight checks for all initial-state values before integration. (Runtime checks currently reject invalid states before rate evaluation.)
 - [x] Reject non-finite integration states and non-positive cell/environment volumes before rate evaluation.
 - [ ] Validate positive cell volumes and positive environment volumes throughout execution.
 - [ ] Ensure invalid configurations fail before execution wherever possible.
@@ -93,5 +94,5 @@ Sprint 5 is complete when:
 - Added a runtime guard for invalid dynamically bridged division thresholds.
 - Added regression tests for zero division threshold, zero substrate saturation constant, and zero membrane-uptake saturation constant.
 - Added runtime checks for finite bridge outputs, non-negative target parameters, and declared lower/upper bounds, with regression coverage for negative, NaN, and infinite bridge results.
-- Added runtime checks for non-finite states and derivatives, negative death-hazard derivatives, and non-positive cell/environment volumes; final-state validation now includes integrated hazard arrays.
+- Added runtime checks for non-finite states, reaction fluxes, derivatives, and solver output arrays; negative death-hazard derivatives; and non-positive cell/environment volumes. Final-state validation now includes integrated hazard arrays.
 
