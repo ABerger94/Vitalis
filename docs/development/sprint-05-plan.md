@@ -42,7 +42,7 @@
 
 ## Workstream 3 — Scientific reference benchmarks
 
-- [x] Add closed-form Hill activation and repression trajectory benchmarks with a fixed regulator.
+- [x] Add closed-form Hill activation and repression transient benchmarks with a first-order decaying regulator.
 - [x] Add an analytic Michaelis–Menten uptake/depletion trajectory benchmark.
 - [x] Add analytic first- and second-order mass-action decay benchmarks.
 - [x] Add an analytic passive-transport equilibration benchmark.
@@ -103,4 +103,4 @@ Sprint 5 is complete when:
 - Added a two-compartment passive-transport reference case with a closed-form exponential relaxation and volume-weighted equilibrium.
 
 - Added first-order and second-order mass-action decay tests against closed-form concentration trajectories.
-- Added Hill activation and repression tests against their closed-form constant-regulator synthesis rates and resulting product trajectories.
+- Added Hill activation and repression tests against closed-form transient trajectories driven by a first-order decaying regulator (Hill coefficient n=1).
