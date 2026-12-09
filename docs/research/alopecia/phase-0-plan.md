@@ -1,7 +1,8 @@
 # Alopecia research extension: Phase 0 plan and Phase 1 design
 
-**Status:** Proposed. Needs the owner's decisions (§6) and review by a domain expert
-before Phase 1 code starts.  
+**Status:** Decisions adopted 2026-12-09 and recorded in the
+[specification v1.1](specification.md). Review by a domain expert is still required
+before any biology is labelled reviewed.  
 **Baseline:** `main` at 370db79 (Sprint 8 audit merged).  
 **Input:** an external audit and specification ("VITALIS Alopecia Research Extension",
 v1.0). This document checks that audit against the code, then turns its Phase 0 into
@@ -166,7 +167,7 @@ machinery.
 - Every parameter has units and either a verified source or an explicit assumption.
 - Existing models and runs are unchanged.
 
-## 6. Decisions needed from the owner
+## 6. Decisions (adopted; see [specification v1.1](specification.md) §2–3, §6)
 
 1. **Domain reviewer.** Who reviews 0.1 and 0.3? Without one, results stay labelled
    "unreviewed".
@@ -184,7 +185,18 @@ machinery.
 5. **Literature access.** Verifying 0.4 needs access to PubMed, Europe PMC and
    publishers from this environment, or citations verified by you.
 
-## 7. Starting references (to be verified in 0.4)
+Outcomes:
+1. Independent expert review is required, with three review states and review status
+   propagating to runs.
+2. Human scalp is the reference context, with species-transfer annotations for other
+   evidence.
+3. The new simulation type is named `UNIT_POPULATION`.
+4. Disease sequence: healthy cycle; androgenetic foundations alongside; telogen
+   effluvium; alopecia areata.
+5. The owner verifies references against PubMed and Europe PMC
+   ([references.md](references.md)).
+
+## 7. Starting references (to be verified in 0.4; status in [references.md](references.md))
 
 These are the anchor sources this plan relies on. DOIs and PMIDs will be added only after
 they are checked against the publisher. Any not yet checked are marked unverified in the
