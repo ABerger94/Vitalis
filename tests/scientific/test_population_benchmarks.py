@@ -387,3 +387,14 @@ def test_dynamic_bridge_outputs_must_respect_target_parameter_domain(
     growth = next(rule for rule in compiled.rules if rule.setup.binding_ref == "growth")
     with pytest.raises(ValueError, match=message):
         simulation._params(growth, compiled.x0.reshape(1, -1), compiled.env0)
+
+
+def test_zero_uptake_saturation_constant_is_rejected_during_compilation() -> None:
+    model = uptake_model()
+    with pytest.raises(ModelValidationError, match="km.*strictly positive"):
+        compile_for(
+            model,
+            default_registry(),
+            Representation.CELL_POPULATION,
+            parameter_overrides={"uptake.km": Q(0, "mM")},
+        )
