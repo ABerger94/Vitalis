@@ -579,20 +579,19 @@ def test_second_order_mass_action_decay_matches_analytic_solution() -> None:
     assert np.all(np.diff(result.series("A (mean)")) < 0)
 
 
-@pytest.mark.parametrize(
-    ("mode", "expected_rate"),
-    [
-        ("activation", 0.2 + 1.2 * (0.5**2) / (1.0**2 + 0.5**2)),
-        ("repression", 0.2 + 1.2 * (1.0**2) / (1.0**2 + 0.5**2)),
-    ],
-)
-def test_hill_gene_regulation_matches_constant_regulator_analytic_trajectory(
-    mode: str, expected_rate: float
-) -> None:
-    """A fixed regulator gives constant Hill-controlled synthesis and a linear product trace."""
+@pytest.mark.parametrize("mode", ["activation", "repression"])
+def test_hill_gene_regulation_matches_analytic_transient_trajectory(mode: str) -> None:
+    """A first-order decaying regulator gives a closed-form transient Hill response.
+
+    With n=1 and R(t)=R0*exp(-lambda*t), the integrated activation fraction is
+    log((K+R0)/(K+R(t)))/lambda; repression is its complement over the interval.
+    """
     model, pop, cell, _ = population_scaffold(f"hill_{mode}", environment=None)
     regulator = species(model, cell, "Regulator")
     product = species(model, cell, "Product")
+    model.add_binding(
+        mass_action("regulator degradation", [(regulator, 1)], [], Q(0.4, "1/h"))
+    )
     model.add_binding(
         hill_synthesis(
             f"{mode} expression",
@@ -602,14 +601,25 @@ def test_hill_gene_regulation_matches_constant_regulator_analytic_trajectory(
             basal=Q(0.2, "mM/h"),
             vmax=Q(1.2, "mM/h"),
             K=Q(1.0, "mM"),
-            n=Q(2.0, "1"),
+            n=Q(1.0, "1"),
         )
     )
     model.set_initial(pop.id, Q(1, "cells"), "count")
     model.set_initial(cell.id, Q(50, "fL"), "volume")
-    model.set_initial(regulator.id, Q(0.5, "mM"))
-    model.set_initial(product.id, Q(0.1, "mM"))
+    regulator_0, product_0, decay, half = 2.0, 0.1, 0.4, 1.0
+    model.set_initial(regulator.id, Q(regulator_0, "mM"))
+    model.set_initial(product.id, Q(product_0, "mM"))
 
-    result = run(model, t_end=4.0, interval=0.1)
-    expected = 0.1 + expected_rate * result.times
-    np.testing.assert_allclose(result.series("Product (mean)"), expected, rtol=1e-6, atol=1e-9)
+    result = run(model, t_end=5.0, interval=0.1)
+    regulator_t = regulator_0 * np.exp(-decay * result.times)
+    integrated_activation = np.log((half + regulator_0) / (half + regulator_t)) / decay
+    regulated_integral = (
+        integrated_activation if mode == "activation" else result.times - integrated_activation
+    )
+    expected = product_0 + 0.2 * result.times + 1.2 * regulated_integral
+    np.testing.assert_allclose(
+        result.series("Product (mean)"), expected, rtol=1e-6, atol=1e-9
+    )
+    np.testing.assert_allclose(
+        result.series("Regulator (mean)"), regulator_t, rtol=1e-6, atol=1e-9
+    )
