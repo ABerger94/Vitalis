@@ -6,6 +6,7 @@ Each test checks the engine against a result that is known exactly or statistica
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -291,7 +292,9 @@ def test_snapshot_stride_keeps_first_and_last_observation() -> None:
     np.testing.assert_allclose(kept, [0.0, 2.0, 4.0, 5.0])
 
 
-def test_gene_regulation_protects_population_from_toxin() -> None:
+def test_gene_regulation_protects_population_from_toxin(
+    record_property: Callable[[str, object], None],
+) -> None:
     """Replicated toxin challenge distinguishes intact, induction-off and knockout cells.
 
     These conditions are not treated as paired: changing detoxification changes the
@@ -374,20 +377,36 @@ def test_gene_regulation_protects_population_from_toxin() -> None:
             assert all(math.isfinite(x) for x in (mean, sd, lower, upper))
             assert sd >= 0 and lower <= mean <= upper
 
+    # Persist the replicate summaries and all treatment contrasts in JUnit XML
+    # when the test runner is configured to emit it.
+    for condition, group in summaries.items():
+        record_property(
+            f"toxin_response.{condition}",
+            repr(
+                {
+                    metric: {
+                        "mean": values[0],
+                        "sd": values[1],
+                        "ci95": (values[2], values[3]),
+                    }
+                    for metric, values in group.items()
+                }
+            ),
+        )
+    contrasts = {
+        metric: welch_difference_ci(
+            observations["control"][metric], observations["induction_off"][metric]
+        )
+        for metric in metrics
+    }
+    record_property("toxin_response.control_minus_induction_off_welch95", repr(contrasts))
+
     # Intact induction materially improves survival under the same toxin challenge.
-    count_delta = welch_difference_ci(
-        observations["control"]["Cells.count"],
-        observations["induction_off"]["Cells.count"],
-    )
+    count_delta = contrasts["Cells.count"]
     assert count_delta[1] > 0
-    toxicity_delta = welch_difference_ci(
-        observations["control"]["Cells.deaths (toxicity)"],
-        observations["induction_off"]["Cells.deaths (toxicity)"],
-    )
+    toxicity_delta = contrasts["Cells.deaths (toxicity)"]
     assert toxicity_delta[2] < 0
-    toxin_delta = welch_difference_ci(
-        observations["control"]["Toxin"], observations["induction_off"]["Toxin"]
-    )
+    toxin_delta = contrasts["Toxin"]
     assert toxin_delta[2] < 0
 
     # Expression is strongly induced in the intact arm; induction-off retains basal
