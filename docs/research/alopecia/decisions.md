@@ -144,3 +144,36 @@ effects are deferred to first need; competing hazards already give stochastic br
 **Would change if:** a module needs within-phase dynamics (then an integrator per unit
 variable, with event location, replaces the piecewise-constant assumption), or
 follicle-to-follicle coupling (D4 would change first).
+
+## D7 — Transition rules and per-unit starting spreads (decided 2026-12-09, implementer default for A4)
+
+Recorded by the implementer under the plan's rules; the owner may revise it.
+
+**Transition rules.** A mechanism with execution type `transition_rule` computes new
+values of unit variables when a unit takes the transition named by its binding. It
+reads unit or environment variables and writes continuous unit variables. All of its
+variables are dimensionless (relative quantities). This keeps D6's rule that variables
+change only at transitions, so sampling stays exact. It also lets a module express
+*why* a value changes as a mechanism with its own contract, evidence and parameters,
+instead of as a scripted factor. Rules run after the transition's declared updates, in
+dependency order per transition (a topological sort). A cycle between rules, or two
+rules writing one variable on the same transition, is a compile error. Outputs are
+clipped to the variable's valid range, and clips are counted
+(`clipped_rule_values`). A non-finite output stops the run.
+
+**Starting spreads.** An initial condition may carry `distribution: {kind: lognormal,
+cv}`. Each unit then draws its own starting value: a log-normal with the declared value
+as its mean. Spreads are drawn after every other initial draw, so models without one are
+unchanged. They apply to positive continuous unit variables only. They are rejected for
+environment variables and for every non-unit-population compiler. They are also
+rejected under a stationary start when the variable feeds a bridge or a threshold,
+because that start assumes identical units. An initial override changes the mean and
+keeps the spread.
+
+**Sensitivity on initial values.** `local_sensitivity` takes `<entity>:<variable>`
+targets, so exposure and sensitivity values rank alongside mechanism parameters.
+
+**Would change if:** a module needs within-phase signalling (D6's would-change
+applies), or rules with units other than 1 (unit conversion at the ports would be
+needed).
+

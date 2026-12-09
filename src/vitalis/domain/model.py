@@ -132,12 +132,33 @@ class MechanismBinding(ComponentProvenance):
         return self.label or str(self.id)
 
 
+class InitialDistribution(BaseModel):
+    """Spread of a unit variable's starting values across the units of a population.
+
+    ``lognormal``: each unit draws its value from a log-normal distribution whose mean is
+    the initial condition's value and whose coefficient of variation is ``cv``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["lognormal"] = "lognormal"
+    cv: float = Field(gt=0)
+
+
 class InitialCondition(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     entity_id: UUID
     variable: str = "amount"
     value: Quantity
+    #: Unit populations only: per-unit spread around ``value``. Omitted when unset.
+    distribution: InitialDistribution | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_distribution(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if self.distribution is None:
+            data.pop("distribution", None)
+        return data
 
 
 class ModelDefinition:
@@ -244,14 +265,23 @@ class ModelDefinition:
         ]
         return out
 
-    def set_initial(self, entity_id: UUID, value: Quantity, variable: str = "amount") -> None:
+    def set_initial(
+        self,
+        entity_id: UUID,
+        value: Quantity,
+        variable: str = "amount",
+        *,
+        distribution: InitialDistribution | None = None,
+    ) -> None:
         self.initial_conditions = [
             ic
             for ic in self.initial_conditions
             if not (ic.entity_id == entity_id and ic.variable == variable)
         ]
         self.initial_conditions.append(
-            InitialCondition(entity_id=entity_id, variable=variable, value=value)
+            InitialCondition(
+                entity_id=entity_id, variable=variable, value=value, distribution=distribution
+            )
         )
 
     def next_version(self) -> ModelDefinition:

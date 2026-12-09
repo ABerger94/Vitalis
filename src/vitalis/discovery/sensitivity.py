@@ -84,6 +84,16 @@ def model_parameters(model: ModelDefinition) -> dict[str, Quantity]:
     return params
 
 
+def initial_values(model: ModelDefinition) -> dict[str, Quantity]:
+    """Every initial value as ``<entity name>:<variable>``. Local sensitivity takes these
+    as targets when they are named explicitly (they are not in the default set)."""
+    out: dict[str, Quantity] = {}
+    for ic in model.initial_conditions:
+        if model.graph.has_entity(ic.entity_id):
+            out[f"{model.graph.get_entity(ic.entity_id).name}:{ic.variable}"] = ic.value
+    return out
+
+
 def ratio_sensitivity(
     derivatives: np.ndarray, baselines: np.ndarray, value: float
 ) -> tuple[float, float | None]:
@@ -125,26 +135,33 @@ def local_sensitivity(
     seeds: Sequence[int] | None = None,
 ) -> SensitivityReport:
     """Normalized local sensitivities. ``seeds`` (replicates with common random numbers)
-    takes precedence over ``seed``; the step defaults by representation."""
+    takes precedence over ``seed``; the step defaults by representation. ``parameters``
+    may also name initial values (``<entity>:<variable>``, see :func:`initial_values`)."""
     step = default_step(representation) if relative_step is None else relative_step
     if not 0 < step < 0.5:
         raise ValueError("relative_step must be in (0, 0.5)")
     seed_list = [int(x) for x in seeds] if seeds else [int(seed)]
     obs = [Observable.parse(o) for o in observables]
     base_params = {**model_parameters(model), **(base_overrides or {})}
+    base_initial = {**initial_values(model), **(initial_overrides or {})}
     targets = parameters or list(base_params)
-    unknown = [p for p in targets if p not in base_params]
+    unknown = [p for p in targets if p not in base_params and p not in base_initial]
     if unknown:
         raise KeyError(f"unknown parameters: {unknown}")
 
     def evaluate(overrides: dict[str, Quantity]) -> np.ndarray:
         """Observables per replicate: array (n_seeds, n_observables)."""
+        params = {k: q for k, q in overrides.items() if k not in base_initial}
+        initial = {
+            **dict(initial_overrides or {}),
+            **{k: q for k, q in overrides.items() if k in base_initial},
+        }
         compiled = compile_for(
             model,
             registry,
             representation,
-            parameter_overrides=overrides,
-            initial_overrides=initial_overrides,
+            parameter_overrides=params,
+            initial_overrides=initial or None,
         )
         rows = []
         for sd in seed_list:
@@ -159,7 +176,7 @@ def local_sensitivity(
     y0_mean = baseline.mean(axis=0)
     entries: list[SensitivityEntry] = []
     for ref in targets:
-        q = base_params[ref]
+        q = base_params[ref] if ref in base_params else base_initial[ref]
         if q.value == 0:
             for j, o in enumerate(obs):
                 entries.append(

@@ -173,3 +173,90 @@ Deviations from the plan, and why:
   built when A4/A5 first need them (built-on-demand rule).
 - Initial values are the same for every unit; heterogeneity is A4's.
 - Next: A4 (androgenetic alopecia) on this state.
+- Merged to `main` as PR #8 (2026-12-09).
+
+## A4 — Androgenetic alopecia
+
+### A4 code (2026-12-09)
+
+Shipped. The exit gate is met; details are in [models/aga.md](models/aga.md):
+
+- **Emergence.** Miniaturization emerges from the mechanism. Every follicle's diameter,
+  shaft diameter and anagen modifier match the exact oracle min(1, g_i/setpoint)^cycles_i,
+  where g_i is computed independently from that follicle's own receptor and enzyme
+  values. No per-cycle factor is scripted.
+- **Direction.** Anagen shortening under elevated androgen signalling matches C2's
+  direction. Male balding profile: mean anagen falls from 14.3 to 8.2 months between
+  years 0–2 and 6–10. At double testosterone it falls from 11.3 to 2.7. The occipital
+  site stays at about 16 months. C2's balding subjects show 5.2 and 6.5 months against
+  16.9 for the non-balding subject. The model is not calibrated to C2.
+- **Discrepancies, documented.** In R2, the balding subjects' latency is shorter and
+  their telogen slightly longer; the model changes anagen only. C2 is cross-sectional.
+
+What was built:
+
+- **Engine: transition rules (decision D7).** `ExecutionType.TRANSITION_RULE`
+  mechanisms run at a binding's transition after its updates, in dependency order.
+  - Inputs may be unit or environment variables. Outputs are continuous unit variables.
+  - All variables are dimensionless.
+  - Conflicts and cycles are compile errors.
+  - Clips are counted (`clipped_rule_values`).
+  - The result metadata lists each rule: what it reads, what it writes, and its
+    transition.
+- **Per-unit starting spreads.** An `InitialDistribution(kind="lognormal", cv)` on an
+  initial condition is omitted when unset. Spreads are drawn after all other initial
+  draws, so existing models are unchanged. They are rejected outside unit populations,
+  for environment variables, and under a stationary start when the variable feeds a
+  bridge or a threshold. Initial overrides keep the spread.
+- **Sensitivity.** `local_sensitivity` takes initial-value targets
+  (`<entity>:<variable>`).
+- **Mechanisms (registered, 1.0.0):** `vitalis.hair.androgen_conversion`,
+  `receptor_activation`, `papilla_response`, `miniaturization`.
+- **Model:** `biology/hair/diseases/aga.py`.
+  - Systemic testosterone (environment, exposure).
+  - Per-follicle 5-alpha-reductase (outer root sheath) and androgen receptor (dermal
+    papilla), log-normal with CV 0.2. These are the sensitivity.
+  - DHT, receptor activation and growth signal as derived papilla variables.
+  - Profiles: occipital, male balding, female frontal.
+  - The threshold setpoint.
+  - Observables: diameter and shaft-diameter distributions, functional fraction, growth
+    output, and anagen durations by window.
+  - `sensitivity` against competing drivers, and `sweep`.
+  - Evidence records R4, R10 and R15–R19, with context, bibliographic verification and
+    species-transfer annotations. Every rule parameter has an assumption source.
+- **Tests.**
+  - `tests/scientific/test_aga.py` (12): exact oracle ×2, progressive and bimodal
+    sizes, direction against C2, regional and exposure ordering, sensitivity ranking
+    against competitors, monotone sweeps, bit-identical resume, rule ordering and
+    errors, distribution checks, setpoint, provenance.
+  - `tests/unit/test_transition_rules.py` (9).
+  - A2/A3 digests (stationary cycle, TE trigger, competing hazards) are unchanged
+    against `main`.
+
+Sensitivity result, reported as found: the DHT pathway is among the dominant drivers.
+Receptor content ranks 3rd of 12, with |S| = 2.4. It is not the top driver: the assumed
+threshold (setpoint) and the Wnt drive rank above it. Testosterone, 5-alpha-reductase
+and the conversion constant cannot be told apart, because they enter only as a product.
+
+Assumptions introduced (all flagged in code and in the model card):
+
+- the relative scale and unit parameter values;
+- the threshold at receptor 1.25;
+- CV 0.2;
+- the power-law response per cycle;
+- the cap at terminal size;
+- the functional cut-off at 0.5;
+- growth output as shaft cross-section.
+
+Deviations from the plan, and why:
+
+- **No sweep machinery.** The plan names the project sweep machinery. A4 adds a
+  model-level `sweep` helper instead, because the project sweep needs a stored
+  experiment; the helper uses the same overrides. Hooking AGA into a project experiment
+  is left for A8's intervention work.
+- **Lumped signalling.** TGF-β/BMP, PGD2 and DKK1 are two lumped terms rather than
+  separate pathways. The cited evidence supports directions, not separate kinetics.
+- **Rules only at transitions.** No within-phase signalling, which D6/D7 keep for now.
+- **Female frontal profile.** It does not miniaturize under the assumed threshold.
+  This is reported, not tuned away.
+- **Next:** A5 (alopecia areata and immune signalling).

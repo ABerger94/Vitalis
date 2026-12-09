@@ -22,6 +22,12 @@ from vitalis.domain.mechanisms.library.state_transition import (
     FixedDurationTransition,
     LogNormalTransition,
 )
+from vitalis.domain.mechanisms.library.transition_rule import (
+    AndrogenConversion,
+    Miniaturization,
+    PapillaResponse,
+    ReceptorActivation,
+)
 
 BUILTIN_MECHANISMS = (
     MassActionReaction,
@@ -41,11 +47,16 @@ BUILTIN_MECHANISMS = (
     FixedDurationTransition,
     BelowThresholdTransition,
     AboveThresholdTransition,
+    AndrogenConversion,
+    ReceptorActivation,
+    PapillaResponse,
+    Miniaturization,
 )
 
 __all__ = [
     "BUILTIN_MECHANISMS",
     "AboveThresholdTransition",
+    "AndrogenConversion",
     "BelowThresholdTransition",
     "BridgeableConstantHazardTransition",
     "BridgeableLogNormalTransition",
@@ -61,5 +72,8 @@ __all__ = [
     "MembraneUptake",
     "MichaelisMentenReaction",
     "MichaelisMentenVmaxReaction",
+    "Miniaturization",
+    "PapillaResponse",
     "PassiveTransport",
+    "ReceptorActivation",
 ]

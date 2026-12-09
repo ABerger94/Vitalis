@@ -132,8 +132,24 @@ def _apply_overrides(
                 ref,
             )
             continue
-        initial[_key(entity.id, var)] = InitialCondition(entity_id=entity.id, variable=var, value=q)
+        existing = initial.get(_key(entity.id, var))
+        initial[_key(entity.id, var)] = (
+            existing.model_copy(update={"value": q})
+            if existing is not None and existing.distribution is not None
+            else InitialCondition(entity_id=entity.id, variable=var, value=q)
+        )
     return params, initial
+
+
+def reject_distributions(initial: Mapping[str, InitialCondition], report: ValidationReport) -> None:
+    """Initial distributions are a unit-population feature."""
+    for k, ic in initial.items():
+        if ic.distribution is not None:
+            report.error(
+                "initial.distribution_unsupported",
+                f"'{k}' has a per-unit initial distribution; only unit populations take one",
+                ic.entity_id,
+            )
 
 
 def _check_binding_structure(
@@ -152,7 +168,10 @@ def _check_binding_structure(
         return False
     contract = registry.get(binding.mechanism_key, binding.mechanism_version).contract
     ok = True
-    is_transition = contract.execution_type is ExecutionType.STATE_TRANSITION
+    is_transition = contract.execution_type in (
+        ExecutionType.STATE_TRANSITION,
+        ExecutionType.TRANSITION_RULE,
+    )
     if is_transition and binding.transition is None:
         report.error(
             "mechanism.transition_missing",
@@ -234,6 +253,7 @@ def _compile(
 ) -> tuple[ValidationReport, CompiledModel | None]:
     report = validate_graph(model.graph)
     params, initial = _apply_overrides(model, parameter_overrides, initial_overrides, report)
+    reject_distributions(initial, report)
 
     for k, ic in initial.items():
         if not model.graph.has_entity(ic.entity_id):

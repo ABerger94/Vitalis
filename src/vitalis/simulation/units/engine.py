@@ -203,6 +203,15 @@ class UnitSimulation:
         self._has_updates = any(tr.updates for tr in model.transitions)
         if self._has_updates:
             self.stats["clipped_updates"] = 0
+        #: Transition rules run when a unit takes each transition, in dependency order.
+        self._rules_for = [
+            tuple(r for r in model.rules if (r.source, r.target) == (tr.source, tr.target))
+            for tr in model.transitions
+        ]
+        if model.rules:
+            self.stats["clipped_rule_values"] = 0
+        if any(v.cv is not None for v in model.variables):
+            self.stats["clipped_initial_values"] = 0
         #: Shared environment values (SI): base values and the values in force.
         self._env_base = [v.initial_si for v in model.environment]
         self._env = list(self._env_base)
@@ -421,6 +430,7 @@ class UnitSimulation:
         if m.initial_state != STATIONARY:
             u.state[:] = m.states.index(m.initial_state)
             u.E[:] = rng.standard_exponential(n)
+            self._spread_initial(u, rng)
             return u
         weights = np.array(stationary_weights(m))
         u.state[:] = rng.choice(len(m.states), size=n, p=weights)
@@ -435,6 +445,7 @@ class UnitSimulation:
             u.entry[rows] = -age
             # Conditioned on having survived to ``age``: threshold = H(age) + Exp(1).
             u.E[rows] = self._total_H(s, age, u, rows) + rng.standard_exponential(rows.size)
+        self._spread_initial(u, rng)
         return u
 
     # -- transitions -----------------------------------------------------------------------
@@ -486,6 +497,8 @@ class UnitSimulation:
                 )
         if self._has_updates:
             self._update(u, rows, chosen)
+        if self.model.rules:
+            self._apply_rules(u, rows, chosen)
         u.state[rows] = targets
         u.entry[rows] = times
         u.acc[rows] = 0.0
@@ -516,6 +529,45 @@ class UnitSimulation:
                     np.count_nonzero(clipped != new)
                 )
                 u.vars[r, j] = clipped
+
+    def _apply_rules(self, u: Units, rows: np.ndarray, chosen: np.ndarray) -> None:
+        """Run the transition rules of the transitions just taken (decision D7)."""
+        for k in np.unique(chosen):
+            rules = self._rules_for[int(k)]
+            if not rules:
+                continue
+            r = rows[chosen == k]
+            for rule in rules:
+                values = {
+                    port: np.full(r.size, self._env[i]) if shared else u.vars[r, i]
+                    for port, shared, i in rule.inputs
+                }
+                out = rule.mechanism.apply(values, rule.mechanism.params)
+                for port, j in rule.outputs:
+                    new = np.asarray(out[port], dtype=float)
+                    if not np.all(np.isfinite(new)):
+                        raise SolverError(f"rule '{rule.binding_ref}' gave non-finite values")
+                    clipped = np.clip(new, self._var_lo[j], self._var_hi[j])
+                    self.stats["clipped_rule_values"] = int(
+                        self.stats["clipped_rule_values"]
+                    ) + int(np.count_nonzero(clipped != new))
+                    u.vars[r, j] = clipped
+
+    def _spread_initial(self, u: Units, rng: np.random.Generator) -> None:
+        """Log-normal per-unit starting values (mean = the initial value, CV as declared).
+        Drawn after every other initial draw, so models without spreads are unchanged."""
+        for j, v in enumerate(self.model.variables):
+            if v.cv is None:
+                continue
+            s2 = math.log1p(v.cv**2)
+            draws = np.exp(
+                math.log(v.initial_si) - s2 / 2 + math.sqrt(s2) * rng.standard_normal(u.n)
+            )
+            clipped = np.clip(draws, self._var_lo[j], self._var_hi[j])
+            self.stats["clipped_initial_values"] = int(self.stats["clipped_initial_values"]) + int(
+                np.count_nonzero(clipped != draws)
+            )
+            u.vars[:, j] = clipped
 
     def _advance(self, u: Units, T: np.ndarray, until: float, rng: np.random.Generator) -> None:
         """Fire every transition due at or before ``until`` (updates ``T`` in place)."""
@@ -1064,6 +1116,14 @@ class UnitSimulation:
                 "Environment variables are shared by all units and constant except when an "
                 "intervention changes them."
             )
+        if m.rules:
+            out.append(
+                "Transition rules compute new unit values only when the unit takes their "
+                "transition, after the transition's updates; results are clipped to each "
+                "variable's valid range."
+            )
+        if any(v.cv is not None for v in m.variables):
+            out.append("Units differ at the start only in the variables given a log-normal spread.")
         if any(tr.mechanism.timing == "threshold" for tr in m.transitions):
             out.append("Threshold exits fire at once and take precedence over hazard exits.")
         return out
@@ -1082,6 +1142,7 @@ class UnitSimulation:
                     "initial": v.initial_si / v.factor,
                     "lower": None if v.lower_si is None else v.lower_si / v.factor,
                     "upper": None if v.upper_si is None else v.upper_si / v.factor,
+                    **({} if v.cv is None else {"initial_cv": v.cv}),
                 }
                 for v in m.variables
             ]
@@ -1100,6 +1161,20 @@ class UnitSimulation:
                     ]
                 if tr.watch is not None:
                     entry["watch"] = m.variables[tr.watch].label
+        if m.rules:
+            up["rules"] = [
+                {
+                    "binding": r.binding_ref,
+                    "mechanism": f"{r.mechanism.contract.key}@{r.mechanism.contract.version}",
+                    "on": f"{m.states[r.source]} -> {m.states[r.target]}",
+                    "reads": [
+                        (m.environment[i] if shared else m.variables[i]).label
+                        for _p, shared, i in r.inputs
+                    ],
+                    "writes": [m.variables[j].label for _p, j in r.outputs],
+                }
+                for r in m.rules
+            ]
         if m.environment:
             up["environment"] = [
                 {"variable": v.label, "unit": v.unit, "initial": v.initial_si / v.factor}
