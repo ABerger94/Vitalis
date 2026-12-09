@@ -260,3 +260,4 @@ Deviations from the plan, and why:
 - **Female frontal profile.** It does not miniaturize under the assumed threshold.
   This is reported, not tuned away.
 - **Next:** A5 (alopecia areata and immune signalling).
+- Merged to `main` as PR #9 (2026-12-09).
