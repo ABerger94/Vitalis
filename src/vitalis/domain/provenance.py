@@ -34,3 +34,21 @@ class SoftwareEnvironment(BaseModel):
     def differences(self, other: SoftwareEnvironment) -> list[str]:
         mine, theirs = self.model_dump(), other.model_dump()
         return [f"{k}: {mine[k]} -> {theirs[k]}" for k in mine if mine[k] != theirs[k]]
+
+
+def numpy_simd_dispatch() -> list[str]:
+    """The SIMD instruction-set targets NumPy dispatches to on this CPU (e.g. ``X86_V4``).
+
+    NumPy's vectorized ``exp``/``log``/``power`` kernels differ in the last bit between
+    targets, so bit-for-bit reproduction across machines requires the same list. Not part
+    of :class:`SoftwareEnvironment` (that would change stored run records); used by the
+    cross-machine compatibility checks. Empty if NumPy does not expose the information.
+    """
+    try:
+        from numpy._core._multiarray_umath import (
+            __cpu_dispatch__,
+            __cpu_features__,
+        )
+    except ImportError:  # pragma: no cover - private API moved
+        return []
+    return sorted(k for k in __cpu_dispatch__ if __cpu_features__.get(k))

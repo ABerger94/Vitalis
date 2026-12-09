@@ -1,0 +1,9 @@
+{
+  "numpy_simd_dispatch": [
+    "AVX512_ICL",
+    "AVX512_SPR",
+    "X86_V3",
+    "X86_V4"
+  ],
+  "note": "SIMD targets of the machine that recorded tests/data/golden_project; written by scripts/make_golden_project.py"
+}

@@ -10,6 +10,7 @@ the compatibility test is meaningless.
 
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -18,6 +19,7 @@ from vitalis.application.experiments import ExperimentCondition, ExperimentDefin
 from vitalis.application.projects import Project
 from vitalis.biology.cellular.examples import build_stress_response_population
 from vitalis.biology.molecular.examples import build_birth_death_model, build_enzyme_kinetics_model
+from vitalis.domain.provenance import numpy_simd_dispatch
 from vitalis.domain.representation import Representation
 from vitalis.domain.units import Q
 from vitalis.simulation.events import Intervention
@@ -73,6 +75,19 @@ def build(root: Path) -> None:
         )
         project.save_experiment(cells)
         project.run_experiment(cells.id)
+    # NumPy's SIMD kernels differ in the last bit between instruction-set targets: the
+    # compatibility test demands bit-for-bit reproduction only on the same targets.
+    (root.parent / "golden_environment.json").write_text(
+        json.dumps(
+            {
+                "numpy_simd_dispatch": numpy_simd_dispatch(),
+                "note": "SIMD targets of the machine that recorded tests/data/golden_project; "
+                "written by scripts/make_golden_project.py",
+            },
+            indent=2,
+        )
+        + "\n"
+    )
 
 
 if __name__ == "__main__":
