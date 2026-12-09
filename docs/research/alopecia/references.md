@@ -45,6 +45,9 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
 | R22 | Kennedy Crispin M, Ko JM, Craiglow BG, et al. *Safety and efficacy of the JAK inhibitor tofacitinib citrate in patients with alopecia areata.* JCI Insight 2016;1(15):e89776. | Primary (human, open-label single-arm trial, n = 66) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1172/jci.insight.89776 · PMID 27699252 · PMCID PMC5033755 |
 | R23 | King B, Ohyama M, Kwon O, et al. *Two Phase 3 Trials of Baricitinib for Alopecia Areata.* N Engl J Med 2022;386(18):1687–1699. | Primary (human, randomized placebo-controlled phase 3, n = 1200) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1056/NEJMoa2110343 · PMID 35334197 |
 | R24 | King B, Ko J, Kwon O, et al. *Baricitinib Withdrawal and Retreatment in Patients With Severe Alopecia Areata: The BRAVE-AA1 Randomized Clinical Trial.* JAMA Dermatol 2024;160(10):1075–1081. | Primary (human, randomized withdrawal, n = 40 withdrawn) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1001/jamadermatol.2024.2734 · PMID 39141364 · PMCID PMC11325239 |
+| R25 | Ito T, Ito N, Bettermann A, Tokura Y, Takigawa M, Paus R. *Collapse and restoration of MHC class-I-dependent immune privilege: exploiting the human hair follicle as a model.* Am J Pathol 2004;164(2):623–634. | Primary (human follicles, organ culture) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1016/S0002-9440(10)63151-3 · PMID 14742267 · PMCID PMC1602279 |
+| R26 | Dai Z, Xing L, Cerise J, et al. *CXCR3 Blockade Inhibits T Cell Migration into the Skin and Prevents Development of Alopecia Areata.* J Immunol 2016;197(4):1089–1099. | Primary (mouse; human and mouse profiling) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.4049/jimmunol.1501798 · PMID 27412416 · PMCID PMC5031416 |
+| R27 | Ito T, Ito N, Saathoff M, Bettermann A, Takigawa M, Paus R. *Interferon-gamma is a potent inducer of catagen-like changes in cultured human anagen hair follicles.* Br J Dermatol 2005;152(4):623–631. | Primary (human follicles, organ culture) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1111/j.1365-2133.2005.06453.x · PMID 15840090 |
 
 ### Notes from verification
 
@@ -102,4 +105,10 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
   drug trials. The model treats their drugs only as a reduction of JAK/STAT signalling.
   The trials were sponsored in part by industry: R23 and R24 by Eli Lilly, under licence
   from Incyte.
+- **R25–R27, and R8 and R9 in use (2026-12-09, A5):** only abstracts were read (R8 has
+  no indexed abstract; it is a review used for disease framing). They are cited by
+  the areata model (`models/areata.md`) for *directions* only; every rate is an
+  assumption. R9 and R26 are mouse mechanism studies, and R25 and R27 are human organ
+  culture. Each carries a transfer annotation on the citing binding. R9 keeps the
+  owner's PubMed verification.
 

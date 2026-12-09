@@ -177,3 +177,34 @@ targets, so exposure and sensitivity values rank alongside mechanism parameters.
 applies), or rules with units other than 1 (unit conversion at the ports would be
 needed).
 
+## D8 — Environment rules and empty states at a stationary start (decided 2026-12-09, implementer default for A5)
+
+Recorded by the implementer under the plan's rules; the owner may revise it.
+
+**Environment rules.** A mechanism with execution type `environment_rule` computes
+derived environment variables from other environment variables. It reads through
+`modifier` ports and writes through `produced` ports, all dimensionless. The engine
+evaluates every rule, in dependency order, at the start of a run, after every
+environment intervention (including the end of a sustained window) and on resume. A
+rule's output follows its inputs at once: it is quasi-steady, with no kinetics. Between
+those moments nothing changes, so the hazards that read derived variables through
+shared bridges stay piecewise constant, and sampling stays exact (D6).
+
+The following are compile errors: two rules writing one variable, a cycle between
+rules, a port bound outside the environment, or a non-dimensionless variable. An
+intervention on a derived variable is rejected (`intervention.derived_target`): the
+change has to go through an input. This keeps D4 intact. The environment stays shared
+and externally driven, and the rules only compute what follows from the inputs.
+
+**Stationary start with exits that cannot fire.** A hazard exit whose rate is zero at
+time zero is ignored by the stationary start. That is checked after shared bridges are
+evaluated on the starting environment, environment rules included. If the remaining
+exits form one cycle from the first state, the cycle starts at its equilibrium. States
+reachable only through ignored exits start empty. A competing exit with zero hazard
+does not change the others' equilibrium, so this start is exact. Models without such
+exits are unchanged (same weights, same draws).
+
+**Would change if:** immune kinetics matter (T-cell accumulation or decay over weeks).
+Environment variables would then need their own dynamics, which D4 excludes today. A
+module needing that should revisit D4 and D8 together.
+

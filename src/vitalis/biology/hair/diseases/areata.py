@@ -751,9 +751,15 @@ def compare_targets(
         untreated.anagen_fraction[i_est] < untreated.anagen_fraction[0]
         and untreated.catagen_telogen_fraction[i_est] > untreated.catagen_telogen_fraction[0]
     )
+    # "Before" values come from the untreated run at the same instant: both runs are
+    # identical until suppression starts, and the suppressed run's observation at that
+    # instant is taken after the intervention has been applied. (The first comparison,
+    # committed before any run, read the suppressed run there and so compared the
+    # suppressed signal with itself; corrected after that run, see the model card.)
+    before_anagen = untreated.anagen_fraction[i_est]
+    before_signal = untreated.inflammatory_signal[i_est]
     recovery = (
-        sup.anagen_fraction[i26] > sup.anagen_fraction[i0]
-        and sup.inflammatory_signal[i26] < sup.inflammatory_signal[i0]
+        sup.anagen_fraction[i26] > before_anagen and sup.inflammatory_signal[i26] < before_signal
     )
     out.append(
         TargetComparison(
@@ -761,8 +767,8 @@ def compare_targets(
             f"anagen {untreated.anagen_fraction[0]:.3f} -> {untreated.anagen_fraction[i_est]:.3f}"
             f", catagen+telogen {untreated.catagen_telogen_fraction[0]:.3f} -> "
             f"{untreated.catagen_telogen_fraction[i_est]:.3f} during attack; under suppression "
-            f"anagen {sup.anagen_fraction[i0]:.3f} -> {sup.anagen_fraction[i26]:.3f}, "
-            f"signal {sup.inflammatory_signal[i0]:.3f} -> {sup.inflammatory_signal[i26]:.3f}",
+            f"anagen {before_anagen:.3f} -> {sup.anagen_fraction[i26]:.3f}, "
+            f"signal {before_signal:.3f} -> {sup.inflammatory_signal[i26]:.3f}",
             "attack: anagen down, catagen+telogen up; recovery: anagen up while the "
             "inflammatory signal falls",
             bool(attack and recovery),

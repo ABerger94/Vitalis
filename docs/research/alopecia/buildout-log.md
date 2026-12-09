@@ -261,3 +261,85 @@ Deviations from the plan, and why:
   This is reported, not tuned away.
 - **Next:** A5 (alopecia areata and immune signalling).
 - Merged to `main` as PR #9 (2026-12-09).
+
+## A5 — Alopecia areata and immune signalling
+
+### A5 targets (2026-12-09)
+
+- Frozen in `validation-targets.md` (commit 55620a7) before any model code: AA1–AA5,
+  from R20–R24.
+- Blocked: human attack-to-shedding timing. No source with timing was found.
+- Not compared: chronic-stage miniaturization.
+
+### A5 code (2026-12-09)
+
+**Engine: decision D8.**
+- Environment rules (`environment_rule`) compute derived shared variables. They are
+  ordered and re-evaluated at the start, after interventions and on resume.
+  Interventions on derived variables are rejected.
+- The stationary start ignores exits whose rate is zero at time zero, and states
+  reachable only through them start empty.
+- The A2/A3 digests (hair, TE, competing hazards) are unchanged.
+
+**Library.**
+- `domain/mechanisms/library/immune.py` adds `jak_stat_signalling`,
+  `interferon_response`, `cytotoxic_activity` and `privilege_restoration`.
+- Each is normalized to 1 at the disease reference.
+- Immune suppression (JAK) and restored regulation act through different terms.
+
+**Model.**
+- `biology/hair/diseases/areata.py`: privilege collapse, restoration, cytotoxic attack
+  and premature catagen added to the A2 cycle, each rate bridged from a shared signal.
+- Observables: hair loss, phase fractions, immune infiltration, inflammatory signal,
+  viability.
+- Interventions: onset, JAK inhibition and restored regulation, each over a window.
+- Model card: `models/areata.md`. References R25–R27 added.
+
+**Protocol.** Model and protocol were committed before comparison (b85d180). The first
+comparison exposed a protocol defect in AA5: it compared the suppressed signal with
+itself. The fix reads the "before" values from the untreated run. No parameters
+changed, and the model card records it.
+
+**Results** (seeds 1–5, all pass):
+
+| Target | Result |
+|---|---|
+| AA4 | minimum L 0.50–0.52 over 36 weeks |
+| AA3 | R ≈ 0.80 at 26 weeks |
+| AA1/AA2 | relapse lag 9 weeks |
+| AA5 | directions hold |
+
+The AA1 margin is thin: the lag is 9 weeks against a lower bound of 8, and doubling
+the collapse rate makes AA1 fail at that boundary. A robustness table in the model card
+reports this. It follows the band-reporting lesson of `findings-2026-12-09.md` §1.
+
+**Tests.**
+- `tests/scientific/test_areata.py` (11), covering:
+  - targets × 3 seeds, and attack ordering;
+  - healthy start matching A2;
+  - the exact signal oracle and exponential sojourns;
+  - remission and relapse on re-challenge;
+  - suppression and regulation acting through distinct terms;
+  - rejection of interventions on derived variables;
+  - bit-identical resume.
+- `tests/unit/test_environment_rules.py` (6).
+
+**Assumptions introduced:**
+- all four transition rates;
+- the JAK capacity left (10 %);
+- the IFN-γ drive as an input, with the feedback loop lumped;
+- the anagen clock restarting on restoration;
+- shared, kinetics-free signals.
+
+**Deviations from the plan:**
+- No explicit T-cell population or recruitment kinetics; signals are quasi-steady
+  (D8).
+- No coupling to the A4 structural state.
+
+**Owner findings note** (`findings-2026-12-09.md`, agent-run, unreviewed) was merged
+into this branch. Its A7 implications are carried forward:
+- anchor or band the AGA threshold;
+- do not tune to C2 and then cite C2;
+- the TE recovery candidates stay **not adopted** until entered as held-out targets.
+
+**Next:** A6 (effluvium, injury and scarring modules, and fibrosis).
