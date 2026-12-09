@@ -53,9 +53,9 @@
 
 ## Workstream 4 — Stochastic experimental validation
 
-- [ ] Add replicated toxin-response comparisons across control, induction-off, and knockout conditions.
-- [ ] Report means, standard deviations, confidence intervals, and paired treatment differences.
-- [ ] Use common random numbers where appropriate and document when pairing is not valid.
+- [x] Add replicated toxin-response comparisons across intact-response control, induction-off, and knockout conditions (40 independent replicates per arm).
+- [x] Report replicate means, sample standard deviations, 95% confidence intervals, and Welch confidence intervals for treatment differences.
+- [x] Document why common-random-number pairing is not valid here: condition-dependent division/death histories desynchronize the event streams, so the experiment uses independent seed groups.
 - [ ] Test sensitivity estimates over multiple finite-difference step sizes.
 - [ ] Evaluate delta-method standard-error calibration across replicate counts and covariance structures.
 - [ ] Distinguish sampling uncertainty from finite-difference bias and solver error.
@@ -107,3 +107,10 @@ Sprint 5 is complete when:
 - Added Hill activation and repression tests against closed-form transient trajectories driven by a first-order decaying regulator (Hill coefficient n=1).
 - Added 100-replicate Gillespie validation for first-order molecular decay against its exact binomial survivor distribution, checking ensemble mean, sample variance, and seeded replay.
 - Added a matched ODE/SSA first-order decay comparison: the ODE concentration trajectory is checked against an 80-run SSA ensemble mean with time-dependent binomial standard-error bounds.
+
+### Replicated toxin-response experiment
+- Replaced the single-seed toxin challenge with 40 independent stochastic replicates for each of the intact-response control, induction-off, and full-knockout conditions.
+- Summarized final cell count, toxicity deaths, extracellular toxin, ATP, and detoxification protein with sample means, sample standard deviations, and two-sided 95% Student-t confidence intervals.
+- Estimated control-versus-induction-off treatment differences with unequal-variance Welch 95% confidence intervals; the primary checks require the intervals to support improved survival, fewer toxicity deaths, and lower residual toxin with an intact stress response.
+- Did not reuse seed values across arms as a paired design. Since each condition changes division/death event histories, identical initial RNG streams do not stay aligned and would not constitute a valid common-random-number coupling.
+- Kept ATP as a reported trade-off endpoint rather than a primary efficacy endpoint; the expected resistance-associated ATP reduction is checked separately.
