@@ -34,6 +34,7 @@ from scipy.integrate import solve_ivp
 from vitalis.domain.identifiers import new_id
 from vitalis.domain.mechanisms.library.cellular import CELL, CellContext, ParamValues
 from vitalis.domain.validation import ValidationReport
+from vitalis.simulation.agents.batch import integrate_batch
 from vitalis.simulation.agents.compiler import REPRESENTATION_ASSUMPTIONS, CompiledPopulation
 from vitalis.simulation.checkpoints import Checkpoint, decode_array, encode_array
 from vitalis.simulation.compiler import StateVariable
@@ -303,8 +304,11 @@ class PopulationSimulation:
         return out
 
     def _derivatives(
-        self, X: np.ndarray, env: np.ndarray
+        self, X: np.ndarray, env: np.ndarray, exchange: np.ndarray | None = None
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Cell, hazard and medium derivatives. With ``exchange`` (operator splitting) the
+        medium's own reactions are left out and each cell's effect on the medium is
+        written to ``exchange[cell]`` instead of being summed into ``denv``."""
         m = self.model
         if not np.all(np.isfinite(X)) or not np.all(np.isfinite(env)):
             raise SolverError(
@@ -318,12 +322,19 @@ class PopulationSimulation:
         denv = np.zeros_like(env)
         if m.cell_reactions and X.shape[0]:
             dX += self._batched_fluxes(m.cell_kernel, m.cell_reactions, X) @ m.cell_stoichiometry.T
-        if m.env_reactions:
+        if m.env_reactions and exchange is None:
             assert m.env_kernel is not None
             denv += m.env_kernel.rhs(env)
-        ctx = CellContext(X=X, env=env, env_volume=m.env_volume, volume_index=m.volume_index)
+        ctx = CellContext(
+            X=X, env=env, env_volume=m.env_volume, volume_index=m.volume_index, exchange=exchange
+        )
         for rule in m.rules:
             rule.rates(ctx, self._params(rule, X, env), dX, denv)
+            if exchange is not None and np.any(denv != 0.0):
+                raise SolverError(
+                    f"rule '{rule.setup.binding_ref}' does not report per-cell exchange with "
+                    "the medium, which operator splitting needs; run without coupling_step"
+                )
         if X.shape[0] and self._species_cols.size:
             mu = dX[:, m.volume_index] / X[:, m.volume_index]
             dX[:, self._species_cols] -= mu[:, None] * X[:, self._species_cols]
@@ -398,6 +409,17 @@ class PopulationSimulation:
         for cid in new_ids:
             p.lineage[int(cid)] = [parent, generation, t, float("nan"), "alive", ""]
 
+    def _death_cause(self, x: np.ndarray, env: np.ndarray, rng: np.random.Generator) -> str:
+        """Which death mechanism killed the cell with state ``x`` (shape (1, m)): drawn in
+        proportion to the competing hazards (no draw when there is only one)."""
+        m = self.model
+        if len(m.deaths) > 1:
+            ctx = CellContext(X=x, env=env, env_volume=m.env_volume, volume_index=m.volume_index)
+            h = np.array([float(d.hazard(ctx, self._params(d, x, env))[0]) for d in m.deaths])
+            k = int(np.searchsorted(np.cumsum(h), rng.random() * h.sum(), side="right"))
+            return m.deaths[min(k, len(m.deaths) - 1)].setup.binding_ref
+        return m.deaths[0].setup.binding_ref if m.deaths else ""
+
     def _process_events(
         self, p: Population, t_si: float, rng: np.random.Generator, forced: int | None
     ) -> int:
@@ -417,24 +439,7 @@ class PopulationSimulation:
             cid = int(p.ids[row])
             entry = p.lineage[cid]
             if death[row] <= div[row]:
-                cause = ""
-                if len(m.deaths) > 1:
-                    ctx = CellContext(
-                        X=p.X[row : row + 1],
-                        env=p.env,
-                        env_volume=m.env_volume,
-                        volume_index=m.volume_index,
-                    )
-                    h = np.array(
-                        [
-                            float(d.hazard(ctx, self._params(d, p.X[row : row + 1], p.env))[0])
-                            for d in m.deaths
-                        ]
-                    )
-                    k = int(np.searchsorted(np.cumsum(h), rng.random() * h.sum(), side="right"))
-                    cause = m.deaths[min(k, len(m.deaths) - 1)].setup.binding_ref
-                elif m.deaths:
-                    cause = m.deaths[0].setup.binding_ref
+                cause = self._death_cause(p.X[row : row + 1], p.env, rng)
                 entry[3], entry[4], entry[5] = t_si, "died", cause
                 p.deaths += 1
                 p.deaths_by_cause[cause] = p.deaths_by_cause.get(cause, 0) + 1
@@ -557,6 +562,15 @@ class PopulationSimulation:
         self.lifecycle.transition(S.VALIDATING)
         if cfg.method not in _SUPPORTED_METHODS:
             report.error("solver.method", f"unsupported integration method '{cfg.method}'")
+        if cfg.coupling_step is not None:
+            if cfg.method != "RK45":
+                report.error(
+                    "solver.method",
+                    "operator-split runs integrate each cell with the built-in per-cell RK45; "
+                    f"method '{cfg.method}' is only available without coupling_step",
+                )
+            for key in ("coupling_steps", "coupling_halvings", "cell_steps"):
+                self.stats.setdefault(key, 0)
         events = self._compile_interventions(report)
         if not report.is_valid:
             self.lifecycle.transition(S.FAILED, "validation failed")
@@ -701,6 +715,8 @@ class PopulationSimulation:
         interrupt: Any,
     ) -> tuple[float, Population]:
         """Integrate to ``stop``, recording observations and processing cell events."""
+        if self.configuration.coupling_step is not None:
+            return self._integrate_segment_split(pop, obs, t, stop, grid, k, rng, interrupt)
         cfg = self.configuration
         tf = cfg.time_factor
         eps = 1e-12 * max(1.0, abs(stop))
@@ -813,6 +829,250 @@ class PopulationSimulation:
             k = int(np.searchsorted(grid, t + eps))
             if abs(t - float(grid[k - 1])) <= eps * 10 and len(obs.times) < k:
                 self._observe(obs, pop, float(grid[k - 1]) / tf)  # post-event state
+
+    # -- operator splitting -------------------------------------------------------------------
+    def _integrate_segment_split(
+        self,
+        pop: Population,
+        obs: _Observations,
+        t: float,
+        stop: float,
+        grid: np.ndarray,
+        k: int,
+        rng: np.random.Generator,
+        interrupt: Any,
+    ) -> tuple[float, Population]:
+        """Operator-split integration to ``stop``. Each observation interval is cut into equal
+        coupling steps no longer than ``coupling_step``, so step boundaries depend only on
+        the observation grid and resumed runs take exactly the same steps."""
+        cfg = self.configuration
+        tf = cfg.time_factor
+        assert cfg.coupling_step is not None
+        dt_max = cfg.coupling_step * tf
+        eps = 1e-12 * max(1.0, abs(stop))
+        marks = [float(g) for g in grid[k:] if t + eps < g < stop - eps] + [stop]
+        for mark in marks:
+            t_start = t
+            n_sub = max(1, int(np.ceil((mark - t_start) / dt_max - 1e-9)))
+            for j in range(n_sub):
+                t_next = mark if j == n_sub - 1 else t_start + (mark - t_start) * (j + 1) / n_sub
+                self._split_advance(pop, t, t_next, rng, interrupt)
+                t = t_next
+                self._settle(pop, t, rng)
+            if mark < stop - eps:
+                self._observe(obs, pop, mark / tf)
+        return stop, pop
+
+    def _split_advance(
+        self, pop: Population, t0: float, t1: float, rng: np.random.Generator, interrupt: Any
+    ) -> None:
+        """Advance ``pop`` from ``t0`` to ``t1``, halving the coupling step wherever the
+        medium would otherwise turn negative (the step is then retried from the same state
+        and random-number state, so runs stay deterministic)."""
+        t, step = t0, t1 - t0
+        min_step = (t1 - t0) / 2**30
+        while t < t1:
+            end = t1 if t + step >= t1 * (1 - 1e-15) else t + step
+            rng_state = dict(rng.bit_generator.state)
+            proposal = self._split_step(pop, t, end, rng, interrupt)
+            self.stats["coupling_steps"] += 1
+            if proposal is not None:
+                self._commit(pop, proposal)
+                t = end
+                continue
+            rng.bit_generator.state = rng_state
+            self.stats["coupling_halvings"] += 1
+            step /= 2
+            if step < min_step:
+                raise SolverError(
+                    f"the medium turns negative at t={t:g} s even with a coupling step of "
+                    f"{step:g} s; this model needs the coupled scheme (no coupling_step)"
+                )
+
+    def _split_step(
+        self, pop: Population, t0: float, t1: float, rng: np.random.Generator, interrupt: Any
+    ) -> dict[str, Any] | None:
+        """One coupling step, computed without modifying ``pop``. Returns the new state, or
+        None if the medium would become negative (the caller retries a shorter step).
+
+        1. Predict the medium at mid-step from the coupled derivative at ``t0``.
+        2. Integrate every cell independently against that frozen medium, each with its
+           own steps and events (daughters continue from their birth to ``t1``), while
+           accumulating exactly what each cell exchanges with the medium.
+        3. Apply the summed exchange to the medium, together with the medium's own
+           reactions.
+        Holding the medium at its mid-step value makes the scheme second order in the
+        coupling step; what cells take up is exactly what the medium loses.
+        """
+        m = self.model
+        cfg = self.configuration
+        D = t1 - t0
+        vi = m.volume_index
+        nvar = len(m.cell_variables)
+        cs, es = self._cell_scale, self._env_scale
+        ke = pop.env.size
+        env0 = pop.env
+        if ke and pop.n:
+            try:
+                _, _, denv = self._derivatives(pop.X, env0)
+            except ValueError as exc:
+                raise SolverError(f"invalid runtime parameter or bridge: {exc}") from exc
+            env_mid = 0.5 * (env0 + np.maximum(env0 + D * denv, 0.0))
+        else:
+            env_mid = env0.copy()
+
+        ids, X, H, E = pop.ids, pop.X, pop.H, pop.E
+        start = np.zeros(ids.size)
+        empty = (ids[:0], X[:0].reshape(0, nvar), H[:0], E[:0])
+        next_id = pop.next_id
+        ended: list[tuple[int, float, str, str]] = []  # (id, time, fate, cause)
+        born: dict[int, list[Any]] = {}
+        divisions = deaths = 0
+        by_cause: dict[str, int] = {}
+        keep: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = [empty]
+        exchange = np.zeros(ke)
+        generations = 0
+        while ids.size:
+            generations += 1
+            if generations > 10_000:
+                raise SolverError("cell events keep firing within one coupling step")
+            E_batch = E
+
+            def f(Y: np.ndarray, rows: np.ndarray) -> np.ndarray:
+                Xr = Y[:, :nvar] * cs
+                ex = np.zeros((Y.shape[0], ke))
+                try:
+                    dX, dH, _ = self._derivatives(Xr, env_mid, ex)
+                except ValueError as exc:
+                    raise SolverError(
+                        f"invalid runtime parameter or bridge at t={t0:g} s: {exc}"
+                    ) from exc
+                return np.concatenate([dX / cs, dH[:, None], ex / es], axis=1)
+
+            def margin(
+                Y: np.ndarray, rows: np.ndarray, E_batch: np.ndarray = E_batch
+            ) -> np.ndarray:
+                div, death = self._event_margins(
+                    Y[:, :nvar] * cs, Y[:, nvar], E_batch[rows], env_mid
+                )
+                return np.asarray(np.minimum(div, death))
+
+            y0 = np.concatenate([X / cs, H[:, None], np.zeros((ids.size, ke))], axis=1)
+            res = integrate_batch(
+                f,
+                margin,
+                y0,
+                D - start,
+                rtol=cfg.rtol,
+                atol=cfg.atol,
+                interrupt=lambda: interrupt(t0),
+            )
+            self.stats["rhs_evaluations"] += res.rhs_cells
+            self.stats["cell_steps"] += res.cell_steps
+            self.stats["integrator_restarts"] += 1
+            Xe = res.y[:, :nvar] * cs
+            He = res.y[:, nvar]
+            exchange += res.y[:, nvar + 1 :].sum(axis=0)
+            fin = ~res.event
+            keep.append((ids[fin], Xe[fin], He[fin], E[fin]))
+
+            ev = np.flatnonzero(res.event)
+            t_ev = start[ev] + res.tau[ev]
+            new_ids: list[int] = []
+            new_rows: list[np.ndarray] = []
+            new_E: list[float] = []
+            new_start: list[float] = []
+            for r in ev[np.lexsort((ids[ev], t_ev))]:
+                cid = int(ids[r])
+                t_rel = float(start[r] + res.tau[r])
+                t_abs = t0 + t_rel
+                x = Xe[r : r + 1]
+                div, death = self._event_margins(x, He[r : r + 1], E[r : r + 1], env_mid)
+                if death[0] <= div[0]:
+                    cause = self._death_cause(x, env_mid, rng)
+                    ended.append((cid, t_abs, "died", cause))
+                    deaths += 1
+                    by_cause[cause] = by_cause.get(cause, 0) + 1
+                    continue
+                assert m.division is not None
+                frac = m.division.daughter_fraction(rng)
+                a, b = x[0].copy(), x[0].copy()
+                a[vi] = frac * x[0, vi]
+                b[vi] = (1.0 - frac) * x[0, vi]
+                ended.append((cid, t_abs, "divided", ""))
+                divisions += 1
+                parent = pop.lineage.get(cid) or born[cid]
+                thresholds = rng.exponential(1.0, size=2) if m.deaths else np.full(2, np.inf)
+                for row, e in zip((a, b), thresholds, strict=True):
+                    born[next_id] = [cid, int(parent[1]) + 1, t_abs, float("nan"), "alive", ""]
+                    new_ids.append(next_id)
+                    new_rows.append(row)
+                    new_E.append(float(e))
+                    new_start.append(t_rel)
+                    next_id += 1
+            ids = np.array(new_ids, dtype=np.int64)
+            X = np.array(new_rows).reshape(-1, nvar)
+            H = np.zeros(ids.size)
+            E = np.array(new_E)
+            start = np.array(new_start)
+            alive = sum(kk[0].size for kk in keep) + ids.size
+            if alive > self._max_agents:
+                raise SolverError(
+                    f"the population reached {alive} cells, above max_agents={self._max_agents}"
+                )
+
+        env1 = env0.copy()
+        if ke:
+            gain = exchange * es
+            if m.env_reactions:
+                assert m.env_kernel is not None
+                kernel, source = m.env_kernel, gain / D
+
+                def env_rhs(_t: float, z: np.ndarray) -> np.ndarray:
+                    return np.asarray((kernel.rhs(z * es) + source) / es)
+
+                sol = solve_ivp(
+                    env_rhs, (t0, t1), env0 / es, method="RK45", rtol=cfg.rtol, atol=cfg.atol
+                )
+                if not sol.success:
+                    raise SolverError(f"medium integration failed after t={t0:g} s")
+                env1 = sol.y[:, -1] * es
+            else:
+                env1 = env0 + gain
+            scaled = env1 / es
+            if scaled.min() < -1e-9 * max(1.0, float(np.abs(env0 / es).max())):
+                return None
+
+        all_ids = np.concatenate([kk[0] for kk in keep])
+        order = np.argsort(all_ids)
+        return {
+            "ids": all_ids[order],
+            "X": np.concatenate([kk[1] for kk in keep]).reshape(-1, nvar)[order],
+            "H": np.concatenate([kk[2] for kk in keep])[order],
+            "E": np.concatenate([kk[3] for kk in keep])[order],
+            "env": env1,
+            "next_id": next_id,
+            "ended": ended,
+            "born": born,
+            "divisions": divisions,
+            "deaths": deaths,
+            "by_cause": by_cause,
+        }
+
+    def _commit(self, pop: Population, step: dict[str, Any]) -> None:
+        pop.ids, pop.X, pop.H, pop.E = step["ids"], step["X"], step["H"], step["E"]
+        pop.env, pop.next_id = step["env"], step["next_id"]
+        pop.lineage.update(step["born"])
+        for cid, t_end, fate, cause in step["ended"]:
+            entry = pop.lineage[cid]
+            entry[3], entry[4], entry[5] = t_end, fate, cause
+        pop.divisions += step["divisions"]
+        pop.deaths += step["deaths"]
+        for cause, n in step["by_cause"].items():
+            pop.deaths_by_cause[cause] = pop.deaths_by_cause.get(cause, 0) + n
+        if pop.divisions + pop.deaths > self.configuration.max_events:
+            raise SolverError(f"exceeded max_events={self.configuration.max_events}")
+        self.stats["max_cells"] = max(self.stats["max_cells"], pop.n)
 
     def _observe(self, obs: _Observations, p: Population, t_cfg: float) -> None:
         obs.times.append(t_cfg)

@@ -103,8 +103,20 @@ the equivalent logistic form expit(n(ln x − ln K)). The tests check:
 - **Integrator:** the default is RK45. Implicit methods stop with a `SolverError` when the
   coupled system has more than `IMPLICIT_STATE_LIMIT` = 3000 state variables, because
   their dense Jacobian would exhaust memory (Sprint 3; not measured again here).
-- **Cost:** the run integrates all cells as one coupled system, so the cost grows
-  superlinearly with population size. Operator splitting is planned (Sprint 7).
+- **Cost, coupled scheme (default):** the run integrates all cells as one coupled system
+  and restarts it at every division or death, so the cost grows superlinearly with
+  population size.
+- **Operator splitting (`coupling_step`, Sprint 7):** each cell integrates independently,
+  with its own step size and events, against a medium held at its predicted mid-step
+  value. The medium is then updated from the cells' exactly accumulated exchange.
+  - Cost grows about linearly with population size; see
+    [sprint-07-plan.md](sprint-07-plan.md) for measurements.
+  - The coupling error falls as the **square** of the coupling step (measured ratios of
+    4.1–4.7 per halving). It is **zero** for cells that do not share a medium.
+  - Exchange with the medium conserves mass exactly at any step.
+  - A coupling step that would drive the medium negative is halved automatically and
+    counted in `solver_statistics.coupling_halvings`.
+  - The per-cell integrator is RK45; other `method` values are refused in split mode.
 - **Runtime guards:** a run stops with a diagnostic when any of these become non-finite:
   states, fluxes, derivatives or bridge outputs. It also stops on non-positive volumes,
   negative hazard derivatives, or bridge outputs outside their target parameter's domain.

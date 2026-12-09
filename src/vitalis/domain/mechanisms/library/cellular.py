@@ -58,6 +58,10 @@ class CellContext:
     env: np.ndarray  # (n_environment_variables,)
     env_volume: float  # m^3
     volume_index: int
+    #: Operator-split runs pass a per-cell array (n_cells, n_environment_variables) that
+    #: rules fill with each cell's own contribution to the medium's rate of change,
+    #: instead of adding the population total to ``denv`` (which must then stay zero).
+    exchange: np.ndarray | None = None
 
     @property
     def volume(self) -> np.ndarray:
@@ -190,7 +194,10 @@ class MembraneUptake(ContinuousCellRule):
         v = np.asarray(p["vmax"]) * (s / (p["km"] + s))  # per cell volume
         v = np.broadcast_to(v, ctx.volume.shape)
         dX[:, self.int] += v
-        denv[self.ext] -= float(np.sum(v * ctx.volume)) / ctx.env_volume
+        if ctx.exchange is None:
+            denv[self.ext] -= float(np.sum(v * ctx.volume)) / ctx.env_volume
+        else:
+            ctx.exchange[:, self.ext] -= v * ctx.volume / ctx.env_volume
 
 
 class PassiveTransport(ContinuousCellRule):
@@ -266,7 +273,10 @@ class PassiveTransport(ContinuousCellRule):
         j = np.asarray(p["rate"]) * (outside - ctx.X[:, self.int])  # per cell volume
         j = np.broadcast_to(j, ctx.volume.shape)
         dX[:, self.int] += j
-        denv[self.ext] -= float(np.sum(j * ctx.volume)) / ctx.env_volume
+        if ctx.exchange is None:
+            denv[self.ext] -= float(np.sum(j * ctx.volume)) / ctx.env_volume
+        else:
+            ctx.exchange[:, self.ext] -= j * ctx.volume / ctx.env_volume
 
 
 class CellGrowth(ContinuousCellRule):

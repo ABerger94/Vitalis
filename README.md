@@ -7,21 +7,22 @@ VITALIS is a scientific modeling platform first and a visualization platform sec
 Every simulation is reproducible, and every conclusion keeps its assumptions and evidence.
 
 - Specification: [`docs/architecture/technical-specification.md`](docs/architecture/technical-specification.md)
-- Current sprint: [`docs/development/sprint-06-plan.md`](docs/development/sprint-06-plan.md)
-  (previous: [`sprint-05`](docs/development/sprint-05-plan.md),
+- Current sprint: [`docs/development/sprint-07-plan.md`](docs/development/sprint-07-plan.md)
+  (previous: [`sprint-06`](docs/development/sprint-06-plan.md),
+  [`sprint-05`](docs/development/sprint-05-plan.md),
   [`sprint-04`](docs/development/sprint-04-plan.md),
   [`sprint-03`](docs/development/sprint-03-plan.md),
   [`sprint-02`](docs/development/sprint-02-plan.md),
   [`sprint-01`](docs/development/sprint-01-plan.md))
 - Data ownership: [`docs/architecture/data-ownership.md`](docs/architecture/data-ownership.md)
 
-## Status: Sprint 6 (SBML import/export; Sprint 5: scientific validation and numerical limits)
+## Status: Sprint 7 (agent-engine scaling by operator splitting; Sprint 6: SBML)
 
 | Spec technology | State |
 |---|---|
 | Living Systems Graph | entities, typed relationships with formal semantics, traversal, validation, canonical hashing |
 | Mechanism Contract System | immutable versioned contracts; mass action (ODE + SSA, vectorized kernel), Michaelis–Menten, Hill-regulated gene expression (activation/repression, ODE + SSA); cellular uptake, passive transport, growth, division and death |
-| Hybrid Simulation Engine | lifecycle, ODE (SciPy, dense output), exact stochastic (Gillespie) and agent-based cell-population solvers (exact division/death events by root finding), event queue with timed interventions, pause/resume/cancel, bitwise-exact checkpoints |
+| Hybrid Simulation Engine | lifecycle, ODE (SciPy, dense output), exact stochastic (Gillespie) and agent-based cell-population solvers (exact division/death events by root finding; optional second-order operator splitting for thousands of cells), event queue with timed interventions, pause/resume/cancel, bitwise-exact checkpoints |
 | Evidence & Provenance | evidence records cited by entities, mechanisms and bridges (editable in Construct), run records with versions, seeds, environment, events and data hashes; model version lineage and diffs |
 | Discovery | observables, parameter sweeps, condition comparisons (CI, Welch), normalized local sensitivity (replicates with common random numbers and standard errors for stochastic models) |
 | Adaptive Fidelity | manual representation choice (continuous concentration / discrete count / cell population), always recorded |

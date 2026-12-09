@@ -60,6 +60,10 @@ and file names are under `tests/scientific/`.
 | Competing death causes | P(cause a) = h_a/(h_a + h_b) | 4σ binomial | `test_population_benchmarks.py` |
 | Division partition noise | volume conserved at division | max volume ≤ threshold + 1e-6 | `test_population_benchmarks.py` |
 | Uptake + growth | medium + intracellular + incorporated substrate | rtol 1e-6 | `test_population_benchmarks.py` |
+| Operator splitting: no shared medium | exact growth and division times at any coupling step | rtol 1e-6; atol 1e-6 | `test_operator_splitting.py` |
+| Operator splitting: coupling error | coupled engine (deterministic model) | error ratio 3–5.5 per halving (second order) | `test_operator_splitting.py` |
+| Operator splitting: exchange | medium + intracellular + incorporated substrate | rtol 1e-6 at coupling steps of 1 h and 0.1 h | `test_operator_splitting.py` |
+| Operator splitting: survival and competing causes | e^(−ht); h_a/(h_a + h_b) | 4σ binomial | `test_operator_splitting.py` |
 | Toxin response (40 replicates per arm) | Welch 95% CIs exclude zero in the expected direction | statistical | `test_population_benchmarks.py` |
 
 ## 5. Discovery statistics

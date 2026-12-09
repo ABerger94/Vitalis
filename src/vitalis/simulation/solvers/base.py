@@ -67,11 +67,19 @@ class SolverConfiguration(BaseModel):
     #: Agent-based runs: keep per-cell snapshots every this many observations (the first
     #: and last are always kept). None keeps every observation. Omitted when unset.
     snapshot_every: int | None = Field(default=None, gt=0)
+    #: Agent-based runs: operator splitting. Cells integrate independently, each with its
+    #: own step size and events, against a medium held at its estimated mid-step value;
+    #: the medium is updated from the cells' exact exchange every ``coupling_step``
+    #: (``time_unit``; halved automatically where the medium would turn negative).
+    #: Second-order accurate in the coupling step and much faster for large populations.
+    #: None (the default) integrates cells and medium as one coupled system, which is
+    #: exact up to the integrator tolerance. Omitted when unset.
+    coupling_step: float | None = Field(default=None, gt=0)
 
     @model_serializer(mode="wrap")
     def _omit_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
         data = handler(self)
-        for name in ("max_agents", "snapshot_every"):
+        for name in ("max_agents", "snapshot_every", "coupling_step"):
             if getattr(self, name) is None:
                 data.pop(name, None)
         return data
@@ -100,6 +108,8 @@ class SolverConfiguration(BaseModel):
             raise ValueError("observation_interval must not exceed t_end")
         if self.t_end / self.observation_interval > 1_000_000:
             raise ValueError("more than one million observations requested")
+        if self.coupling_step is not None and self.kind is not SolverKind.AGENT_BASED:
+            raise ValueError("coupling_step applies to agent-based (cell population) runs only")
         return self
 
     @property

@@ -197,6 +197,14 @@ def test_population_model_construct_simulate_discover(population_window, app) ->
     s._sync_representation()
     assert s.representation.currentData() == Representation.CELL_POPULATION.value
     assert s.solver_kind.currentData() == SolverKind.AGENT_BASED.value
+    assert s.coupling.isEnabled()
+    s.name.setText("split cells")
+    s.t_end.setValue(2)
+    s.interval.setValue(1)
+    s.coupling.setValue(0.25)
+    split = s.create_experiment()
+    assert split is not None
+    assert split.solver.coupling_step == 0.25
 
     d = w.discover
     w.go("Discover")

@@ -104,6 +104,16 @@ class SimulateWorkspace(QWidget):
         self.interval.setValue(0.5)
         self.time_unit = QComboBox()
         self.time_unit.addItems(["s", "min", "h", "day"])
+        self.coupling = QDoubleSpinBox()
+        self.coupling.setRange(0.0, 1e9)
+        self.coupling.setDecimals(4)
+        self.coupling.setSpecialValueText("coupled (exact)")
+        self.coupling.setToolTip(
+            "Cell populations only. 0 integrates cells and medium as one coupled system. "
+            "A positive step (in the duration's time unit) uses operator splitting: cells "
+            "integrate independently between medium updates - much faster for large "
+            "populations, with an error that falls as the square of the step."
+        )
         self.replicates = QSpinBox()
         self.replicates.setRange(1, 10000)
         self.seed = QSpinBox()
@@ -133,6 +143,7 @@ class SimulateWorkspace(QWidget):
         ):
             form.addRow(label, w)
         form.addRow("Duration", time_row)
+        form.addRow("Coupling step", self.coupling)
         form.addRow("Replicates", self.replicates)
         form.addRow("Base seed", self.seed)
         form.addRow("Treatments", self.treatments)
@@ -191,6 +202,7 @@ class SimulateWorkspace(QWidget):
         self.solver_kind.setCurrentIndex(self.solver_kind.findData(kind.value))
         if rep is Representation.CELL_POPULATION and self.time_unit.currentText() == "s":
             self.time_unit.setCurrentText("h")
+        self.coupling.setEnabled(rep is Representation.CELL_POPULATION)
 
     def _sync_representation(self) -> None:
         """Cell-population models default to the agent-based representation."""
@@ -277,6 +289,12 @@ class SimulateWorkspace(QWidget):
                     t_end=self.t_end.value(),
                     observation_interval=self.interval.value(),
                     time_unit=self.time_unit.currentText(),
+                    coupling_step=(
+                        self.coupling.value()
+                        if self.coupling.value() > 0
+                        and SolverKind(self.solver_kind.currentData()) is SolverKind.AGENT_BASED
+                        else None
+                    ),
                 ),
                 treatments=parse_conditions(self.treatments.toPlainText()),
                 replicates=self.replicates.value(),
