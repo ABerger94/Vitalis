@@ -31,7 +31,7 @@ identifiers are in [references.md](references.md). No evidence assessment yet.
 
 ## A2 — Healthy follicle cycle and telogen effluvium
 
-*Code complete 2026-12-09; milestone PR open (see below).*
+*Code complete 2026-12-09; milestone PR #7 open.*
 
 - Phase 0 drafts: [follicle-cycle-spec.md](follicle-cycle-spec.md) (0.1) and
   [validation-targets.md](validation-targets.md) (0.3, not frozen); decisions D1, D3–D5
