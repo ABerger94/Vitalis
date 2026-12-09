@@ -7,13 +7,15 @@ VITALIS is a scientific modeling platform first and a visualization platform sec
 Every simulation is reproducible, and every conclusion keeps its assumptions and evidence.
 
 - Specification: [`docs/architecture/technical-specification.md`](docs/architecture/technical-specification.md)
-- Current sprint: [`docs/development/sprint-04-plan.md`](docs/development/sprint-04-plan.md)
-  (previous: [`sprint-03`](docs/development/sprint-03-plan.md),
+- Current sprint: [`docs/development/sprint-06-plan.md`](docs/development/sprint-06-plan.md)
+  (previous: [`sprint-05`](docs/development/sprint-05-plan.md),
+  [`sprint-04`](docs/development/sprint-04-plan.md),
+  [`sprint-03`](docs/development/sprint-03-plan.md),
   [`sprint-02`](docs/development/sprint-02-plan.md),
   [`sprint-01`](docs/development/sprint-01-plan.md))
 - Data ownership: [`docs/architecture/data-ownership.md`](docs/architecture/data-ownership.md)
 
-## Status: Sprint 4 (gene regulation, environmental stress, stochastic sensitivity, evidence)
+## Status: Sprint 6 (SBML import/export; Sprint 5: scientific validation and numerical limits)
 
 | Spec technology | State |
 |---|---|
@@ -23,6 +25,7 @@ Every simulation is reproducible, and every conclusion keeps its assumptions and
 | Evidence & Provenance | evidence records cited by entities, mechanisms and bridges (editable in Construct), run records with versions, seeds, environment, events and data hashes; model version lineage and diffs |
 | Discovery | observables, parameter sweeps, condition comparisons (CI, Welch), normalized local sensitivity (replicates with common random numbers and standard errors for stochastic models) |
 | Adaptive Fidelity | manual representation choice (continuous concentration / discrete count / cell population), always recorded |
+| Interoperability | SBML L2/L3 core import (rate laws recognised as mechanisms, exact or refused with reasons; 0 failures over the SBML Test Suite) and SBML L3V2 export, round-trip tested |
 | Causal Scale Bridging | declared, unit-checked molecular → cellular bridges (linear, Hill, Hill repression) with assumptions and validation status recorded in every run |
 
 ![Discover workspace](docs/images/discover.png)
@@ -44,6 +47,8 @@ vitalis diff ./demo-project enzyme   # latest version vs the one before
 vitalis sensitivity ./demo-project "Catalytic rate doubling" -o max:ES -o "time_to(0.5):P"
 vitalis sensitivity ./demo-project "Energy metabolism" -o "max:Cells.count" -r 8 \
     -p glycolysis.k -p "ATP -> growth rate.amplitude"   # stochastic: ± standard error (~5 min)
+vitalis import-sbml model.xml ./demo-project   # needs: pip install -e ".[sbml]"
+vitalis export-sbml ./demo-project enzyme enzyme.xml
 vitalis show ./demo-project <run-id-prefix>
 vitalis reproduce ./demo-project <run-id-prefix>
 python examples/basic_reaction/run_basic_reaction.py
