@@ -298,6 +298,8 @@ class PopulationSimulation:
             out[:, kernel.ma_rows] = kernel.k * prod
         for i in kernel.other_rows:
             out[:, i] = mechanisms[i].flux_batch(X)
+        if not np.all(np.isfinite(out)):
+            raise SolverError("reaction fluxes contain non-finite values")
         return out
 
     def _derivatives(
