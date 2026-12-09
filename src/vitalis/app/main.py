@@ -141,8 +141,9 @@ def cmd_demo(args: argparse.Namespace) -> int:
         stress,
         name="Toxin stress response",
         hypothesis=(
-            "A toxin pulse induces the protective enzyme; cells that cannot induce it die "
-            "of toxicity, while induced cells survive but pay for detoxification in ATP."
+            "A toxin pulse induces the protective enzyme; cells that cannot induce it "
+            "(basal expression only) or lack the gene entirely die of toxicity, while "
+            "induced cells survive but pay for detoxification in ATP."
         ),
         representation=Representation.CELL_POPULATION,
         solver=SolverConfiguration(
@@ -151,8 +152,16 @@ def cmd_demo(args: argparse.Namespace) -> int:
         treatments=(
             ExperimentCondition(name="toxin at 6 h", interventions=(shock,)),
             ExperimentCondition(
-                name="toxin, gene knocked out",
+                name="toxin, induction off",
                 parameter_overrides={"stress response.vmax": Q(0, "mM/h")},
+                interventions=(shock,),
+            ),
+            ExperimentCondition(
+                name="toxin, gene knocked out",
+                parameter_overrides={
+                    "stress response.basal": Q(0, "mM/h"),
+                    "stress response.vmax": Q(0, "mM/h"),
+                },
                 interventions=(shock,),
             ),
         ),

@@ -295,18 +295,28 @@ def test_gene_regulation_protects_population_from_toxin() -> None:
     model = build_stress_response_population()
     shock = Intervention(time=Q(6, "h"), target="Toxin", operation="add", value=Q(2, "mM"))
     compiled = compile_for(model, default_registry(), Representation.CELL_POPULATION)
-    knockout = compile_for(
+    induction_off = compile_for(
         model,
         default_registry(),
         Representation.CELL_POPULATION,
         parameter_overrides={"stress response.vmax": Q(0, "mM/h")},
     )
+    knockout = compile_for(  # no expression at all: basal and induced both removed
+        model,
+        default_registry(),
+        Representation.CELL_POPULATION,
+        parameter_overrides={
+            "stress response.basal": Q(0, "mM/h"),
+            "stress response.vmax": Q(0, "mM/h"),
+        },
+    )
     config = SolverConfiguration(
         kind=SolverKind.AGENT_BASED, t_end=12, observation_interval=1, time_unit="h"
     )
     responsive = create_simulation(compiled, config, seed=2, interventions=(shock,)).run()
-    deficient = create_simulation(knockout, config, seed=2, interventions=(shock,)).run()
-    for r in (responsive, deficient):
+    deficient = create_simulation(induction_off, config, seed=2, interventions=(shock,)).run()
+    null = create_simulation(knockout, config, seed=2, interventions=(shock,)).run()
+    for r in (responsive, deficient, null):
         assert r.status is SimulationStatus.COMPLETED, r.validation
     detox = responsive.series("Detox (mean)")
     assert detox[-1] > 20 * detox[5]  # induced after the shock at 6 h
@@ -314,6 +324,12 @@ def test_gene_regulation_protects_population_from_toxin() -> None:
     assert responsive.final("Cells.deaths (toxicity)") < deficient.final("Cells.deaths (toxicity)")
     assert responsive.final("Toxin") < deficient.final("Toxin")  # cells clear the medium
     assert responsive.final("ATP (mean)") < deficient.final("ATP (mean)")  # resistance costs ATP
+    # induction off keeps basal expression (steady state basal / turnover = 0.033 mM);
+    # a true knockout makes none
+    basal_only = deficient.series("Detox (mean)")
+    assert 0 < basal_only[-1] < 0.034
+    assert np.all(null.series("Detox (mean)") == 0)
+    assert null.final("Cells.count") <= deficient.final("Cells.count")
 
 
 def test_snapshots_of_an_extinct_population_are_empty() -> None:

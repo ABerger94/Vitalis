@@ -8,7 +8,13 @@ parameter p is  S = d ln Y / d ln p = (p / Y) dY/dp,  estimated as
 Stochastic models (discrete counts, cell populations) are evaluated over R replicate
 seeds with common random numbers: replicate r uses the same seed for its baseline, up
 and down runs, so most noise cancels in the difference. The derivative is estimated per
-replicate and averaged; its standard error (sd / sqrt(R)) is reported. A larger default
+replicate and averaged. The normalized coefficient is a ratio of two replicate means,
+S = p * mean(dY/dp) / mean(Y), and both are noisy and correlated; its standard error is
+the delta-method (linearized ratio) estimate from the paired per-seed values
+
+    z_r = (p / mean(Y)) * (d_r - S/p * Y_r),    SE(S) = sd(z) / sqrt(R)
+
+which includes baseline variability and its covariance with the derivative. A larger default
 step (5%) is used for stochastic models, because tiny steps in a discrete-event model
 mostly measure noise (a change can reorder events). Results remain estimates.
 """
@@ -76,6 +82,27 @@ def model_parameters(model: ModelDefinition) -> dict[str, Quantity]:
     return params
 
 
+def ratio_sensitivity(
+    derivatives: np.ndarray, baselines: np.ndarray, value: float
+) -> tuple[float, float | None]:
+    """Normalized sensitivity ``value * mean(d) / mean(y)`` from paired per-replicate
+    derivatives ``d`` and baselines ``y``, with its delta-method standard error (None for
+    a single replicate). Returns NaN when the mean baseline is zero."""
+    d = np.asarray(derivatives, dtype=float)
+    y = np.asarray(baselines, dtype=float)
+    if d.shape != y.shape or d.ndim != 1 or d.size == 0:
+        raise ValueError("derivatives and baselines must be equal-length 1-D arrays")
+    y_mean = float(y.mean())
+    if y_mean == 0:
+        return float("nan"), None
+    d_mean = float(d.mean())
+    normalized = value * d_mean / y_mean
+    if d.size < 2:
+        return normalized, None
+    z = (value / y_mean) * (d - (d_mean / y_mean) * y)
+    return normalized, float(z.std(ddof=1) / math.sqrt(d.size))
+
+
 def default_step(representation: Representation) -> float:
     return STOCHASTIC_STEP if representation in STOCHASTIC_REPRESENTATIONS else DETERMINISTIC_STEP
 
@@ -128,7 +155,6 @@ def local_sensitivity(
     base_overrides_all = dict(base_overrides or {})
     baseline = evaluate(base_overrides_all)
     y0_mean = baseline.mean(axis=0)
-    r = len(seed_list)
     entries: list[SensitivityEntry] = []
     for ref in targets:
         q = base_params[ref]
@@ -156,10 +182,7 @@ def local_sensitivity(
         for j, o in enumerate(obs):
             y0 = float(y0_mean[j])
             absolute = float(derivatives[:, j].mean())
-            normalized = absolute * q.value / y0 if y0 != 0 else float("nan")
-            se: float | None = None
-            if r > 1 and y0 != 0:
-                se = float(derivatives[:, j].std(ddof=1) / math.sqrt(r) * abs(q.value / y0))
+            normalized, se = ratio_sensitivity(derivatives[:, j], baseline[:, j], q.value)
             entries.append(
                 SensitivityEntry(
                     parameter=ref,
@@ -172,11 +195,16 @@ def local_sensitivity(
                     normalized_se=se,
                 )
             )
+    r = len(seed_list)
     notes = [f"central differences with relative step {step:g}"]
     if representation in STOCHASTIC_REPRESENTATIONS:
         notes.append(
             f"stochastic model: {r} replicate(s) with common random numbers"
-            + ("" if r > 1 else "; no standard error from a single replicate")
+            + (
+                "; delta-method standard error includes baseline noise"
+                if r > 1
+                else "; no standard error from a single replicate"
+            )
         )
     return SensitivityReport(
         observables=[str(o) for o in obs],

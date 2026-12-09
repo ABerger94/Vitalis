@@ -71,7 +71,8 @@ Also delivered:
 - `biology/cellular/examples.py`: `build_stress_response_population()` and a
   `hill_synthesis()` helper.
 - `vitalis demo`: a fourth experiment, "Toxin stress response", with conditions control,
-  toxin at 6 h, and toxin with the gene knocked out.
+  toxin at 6 h, toxin with induction off (basal expression kept), and toxin with the gene
+  knocked out (basal and induced expression both zero).
 
 **UI**
 - Construct: Evidence tab and `EvidenceDialog`. You can cite a new or existing record and
@@ -129,7 +130,8 @@ Demo results (36 h, toxin 2 mM added at 6 h, seed 13):
 |---|---|---|---|
 | control | 632 | 0 | 644 |
 | toxin at 6 h | 362 | 220 | 264 |
-| toxin, gene knocked out | 122 | 273 | 1 |
+| toxin, induction off (basal kept) | 122 | 273 | 1 |
+| toxin, gene knocked out | 122 | 264 | 2 |
 
 The run shows three things the model was not tuned to produce:
 - Resistance competes with growth for energy: ATP drops from about 3.6 to 1.6 mM after
@@ -146,7 +148,10 @@ change in a rate can reorder two events, and the finite difference then measures
 reordering rather than the derivative. The estimator now works as follows:
 - It runs R replicates. Each replicate uses the same seed for its baseline, +h and −h runs
   (common random numbers), so shared noise cancels.
-- It forms a derivative for each replicate, averages them, and reports the standard error.
+- It forms a derivative for each replicate and averages them. The normalized coefficient
+  S = p·mean(d)/mean(Y) is a ratio of two noisy, correlated replicate means, so its
+  standard error is the delta-method estimate from the paired per-seed values,
+  z_r = (p/mean(Y))·(d_r − (S/p)·Y_r), SE = sd(z)/√R (see §3.8).
 - For counts and cell populations it uses h = 5% by default, which costs O(h²) bias.
 
 The deterministic default stays at 0.1%. The method is recorded in the report's notes and
@@ -181,21 +186,57 @@ behaviour.
 - New agent-based runs include snapshot times in their data hash, so they differ from
   Sprint 3 hashes. Reproducing a Sprint 3 cell run reports that difference.
 
+### 3.8 Post-review corrections
+
+An external review found two problems, both fixed:
+
+1. **The "knockout" was not a knockout.** Hill synthesis is v = basal + vmax·f(x), and the
+   demo set only vmax to 0, so basal expression remained. The demo now has two
+   conditions:
+   - *Induction off:* vmax = 0, basal kept.
+   - *Gene knocked out:* basal = 0 and vmax = 0.
+
+   The benchmark checks that the knockout makes no Detox at all. It also checks that
+   induction off settles at the basal steady state, basal/turnover = 0.033 mM.
+
+   The results are almost the same: peak 122 cells in both conditions, and 273 versus
+   264 toxicity deaths, which is within seed noise. In this model basal expression is
+   negligible next to the toxin load, and the protection comes from induction.
+
+2. **The sensitivity standard error ignored baseline noise.** It used sd(d)/√R·|p/mean(Y)|,
+   treating the mean baseline as exact. Depending on the covariance between d and Y,
+   that can understate or overstate the uncertainty. It is replaced by the paired
+   delta-method estimate in `ratio_sensitivity()`. `tests/scientific/test_sensitivity_uncertainty.py`
+   checks it against the observed spread across repeated independent batches:
+   - **Synthetic data, 4000 batches of 20, baseline CV 30%:** the reported SE matches
+     within 10%. With an independent derivative, the old formula understated the spread
+     by more than half; with a derivative that tracks the baseline, it overstated it by
+     more than 2×.
+   - **Birth–death SSA, `final:mRNA`, 30 independent batches of 8 seeds:** the reported
+     SE is 0.49 against an observed spread of 0.56, and the mean estimate is 1.09 against
+     the exact value 1. In this model derivative noise dominates, so the old formula gave
+     almost the same value (0.48).
+
 ## 4. Acceptance
 
-- `pytest` passes 193 tests (offscreen, including UI). `ruff check`,
+- `pytest` passes 197 tests (offscreen, including UI). `ruff check`,
   `ruff format --check` and `mypy --strict src` are clean.
 - `vitalis demo` runs all four experiments, including the stress-response experiment, and
   reproduces a stochastic run and an agent-based run bit for bit.
 
 ## 5. Sprint 5 backlog (proposed)
 
+Order follows the review: harden correctness before adding breadth. Spatial biology comes
+after these, once the engine can handle larger populations.
+
+0. **Validation hardening:** more reference benchmarks for gene regulation and transport,
+   plus extreme-parameter and numerical-stability tests.
 1. **SBML import/export** (Phase 7 exit criterion): the Level 3 core subset (compartments,
    species, parameters, reactions). Kinetic laws are recognised as mass action,
    Michaelis–Menten or Hill; anything else gets an explicit "unsupported law" report.
 2. **Agent engine scaling:** operator splitting with a declared coupling step and a
    convergence test, so cells integrate independently between medium updates.
-3. **Hybrid fidelity:** switch between agent-based and ODE population representations,
-   with the switch recorded.
-4. **Sweep UI and result caching:** two-parameter heat maps in Discover.
+3. **Sweep UI and result caching:** two-parameter heat maps in Discover.
+4. **Hybrid fidelity:** switch between agent-based and ODE population representations,
+   with the switch and its approximation error recorded.
 5. **Packaging:** a signed desktop bundle.
