@@ -103,4 +103,5 @@ Sprint 5 is complete when:
 - Added a two-compartment passive-transport reference case with a closed-form exponential relaxation and volume-weighted equilibrium.
 
 - Added first-order and second-order mass-action decay tests against closed-form concentration trajectories.
-- Added Hill activation and repression tests against closed-form transient trajectories driven by a first-order decaying regulator (Hill coefficient n=1).\n- Added 100-replicate Gillespie validation for first-order molecular decay against its exact binomial survivor distribution, checking ensemble mean, sample variance, and seeded replay.
+- Added Hill activation and repression tests against closed-form transient trajectories driven by a first-order decaying regulator (Hill coefficient n=1).
+- Added 100-replicate Gillespie validation for first-order molecular decay against its exact binomial survivor distribution, checking ensemble mean, sample variance, and seeded replay.
