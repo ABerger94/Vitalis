@@ -14,6 +14,7 @@ from vitalis.biology.cellular.examples import (
     DEATH,
     DIVISION,
     GROWTH,
+    PASSIVE,
     UPTAKE,
     build_resource_limited_population,
     cellular,
