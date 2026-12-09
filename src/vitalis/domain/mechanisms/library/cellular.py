@@ -168,7 +168,14 @@ class MembraneUptake(ContinuousCellRule):
                 setup.binding_ref,
             )
             return report
-        cls._require_species_dims(report, setup, "km", ext, setup.parameters["km"].parsed_unit)
+        km = setup.parameters["km"]
+        cls._require_species_dims(report, setup, "km", ext, km.parsed_unit)
+        if km.value <= 0:
+            report.error(
+                "mechanism.parameter_out_of_bounds",
+                "parameter 'km' must be strictly positive for saturable membrane uptake",
+                setup.binding_ref,
+            )
         cls._require_species_dims(
             report, setup, "vmax", internal, setup.parameters["vmax"].parsed_unit, _TIME_INV
         )
