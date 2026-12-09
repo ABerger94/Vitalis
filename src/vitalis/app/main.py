@@ -214,6 +214,12 @@ def cmd_show(args: argparse.Namespace) -> int:
         )
         for mv in record.mechanism_versions:
             print(f"  mechanism {mv.binding_ref}: {mv.key}@{mv.version}")
+        model = project.load_model(record.model_id, record.model_version)
+        current = project.review_status(model)
+        recorded = record.review.release_label if record.review else "not recorded"
+        print(f"  review: {current.release_label} now; {recorded} when recorded")
+        if current.speculative:
+            print(f"  speculative components: {', '.join(current.speculative)}")
         _print_result(project.load_result(record.id))
     return 0
 
@@ -438,6 +444,92 @@ def cmd_sweep_map(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_review_status(status) -> None:  # type: ignore[no-untyped-def]
+    print(f"model v{status.model_version}: {status.release_label}")
+    for c in status.components:
+        flag = "  [speculative]" if c.speculative else ""
+        print(f"  {c.kind.value:<8} {c.ref:<32} {c.level.value}{flag}")
+    reasons = status.reasons_not_reviewed()
+    if reasons:
+        print("not scientifically reviewed because:")
+        for r in reasons:
+            print(f"  - {r}")
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    """Review records: status, template, add, revoke (spec: alopecia extension v1.1, §3)."""
+    import json
+
+    from vitalis.application.projects import Project, ReviewRefusedError
+    from vitalis.application.reviews import review_template
+    from vitalis.domain.review import Reviewer, ReviewerKind, ReviewLevel, ReviewRecord
+
+    with Project.open(args.project) as project:
+        if args.action == "status":
+            model = project.load_model(_find_model(project, args.model), args.version)
+            _print_review_status(project.review_status(model))
+            return 0
+        if args.action == "template":
+            model = project.load_model(_find_model(project, args.model), args.version)
+            try:
+                doc = review_template(model, ReviewLevel(args.level), args.component or None)
+            except KeyError as exc:
+                print(f"error: {exc.args[0]}")
+                return 2
+            Path(args.output).write_text(json.dumps(doc, indent=2) + "\n")
+            print(f"wrote {args.output}: complete the reviewer, findings and conditions")
+            return 0
+        if args.action == "add":
+            try:
+                record = ReviewRecord.model_validate_json(Path(args.file).read_text())
+                project.add_review(record)
+            except ReviewRefusedError as exc:
+                print("review refused:")
+                for problem in exc.problems:
+                    print(f"  - {problem}")
+                return 1
+            except ValueError as exc:
+                print(f"error: invalid review document: {exc}")
+                return 2
+            print(f"recorded review {record.id} ({record.level.value})")
+            return 0
+        # revoke
+        reviewer = Reviewer(name=args.by, kind=ReviewerKind(args.kind))
+        try:
+            project.revoke_review(args.review, args.reason, reviewer)
+        except ReviewRefusedError as exc:
+            print("revocation refused: " + "; ".join(exc.problems))
+            return 1
+        print(f"revoked review {args.review}")
+    return 0
+
+
+def cmd_review_influence(args: argparse.Namespace) -> int:
+    """How strongly each observable depends on each speculative component's parameters."""
+    from vitalis.application.projects import Project
+    from vitalis.application.reviews import speculative_parameters
+    from vitalis.discovery.sensitivity import sensitivity_for_experiment
+
+    with Project.open(args.project) as project:
+        exp = _find_experiment(project, args.experiment)
+        definition = project.load_experiment(exp)
+        model = project.load_model(definition.model_id, definition.model_version)
+        params = speculative_parameters(model)
+    if not params:
+        print("the model has no speculative components")
+        return 0
+    report = sensitivity_for_experiment(
+        str(args.project), exp, args.observable, parameters=params, replicates=args.replicates
+    )
+    print("influence of speculative components (normalized sensitivity d ln Y / d ln p)")
+    for observable in report.observables:
+        print(f"\n{observable}")
+        for e in report.ranked(observable):
+            se = f" ± {e.normalized_se:.4f}" if e.normalized_se is not None else ""
+            print(f"  {e.parameter:<40} {e.normalized:+9.4f}{se}")
+    return 0
+
+
 def cmd_import_sbml(args: argparse.Namespace) -> int:
     from vitalis.application.projects import Project
     from vitalis.interop.sbml import import_sbml
@@ -607,6 +699,48 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sm.add_argument("--csv", type=Path, help="write the grid as CSV instead of printing it")
     sm.set_defaults(func=cmd_sweep_map)
+
+    rv = sub.add_parser("review", help="scientific review records of model components")
+    rv_sub = rv.add_subparsers(dest="action", required=True)
+    rs = rv_sub.add_parser("status", help="review state of a model version")
+    rs.add_argument("project", type=Path)
+    rs.add_argument("model", help="model id, id prefix or name")
+    rs.add_argument("--version", type=int)
+    rt = rv_sub.add_parser("template", help="write a review document for a reviewer to complete")
+    rt.add_argument("project", type=Path)
+    rt.add_argument("model", help="model id, id prefix or name")
+    rt.add_argument("output", type=Path)
+    rt.add_argument("--version", type=int)
+    rt.add_argument(
+        "--level",
+        choices=["technically_reviewed", "biologically_reviewed"],
+        default="technically_reviewed",
+    )
+    rt.add_argument(
+        "--component", action="append", help="binding/bridge label or id (default: all)"
+    )
+    ra = rv_sub.add_parser("add", help="record a completed review document")
+    ra.add_argument("project", type=Path)
+    ra.add_argument("file", type=Path)
+    rr = rv_sub.add_parser("revoke", help="revoke a review (recorded, never deleted)")
+    rr.add_argument("project", type=Path)
+    rr.add_argument("review", help="review id")
+    rr.add_argument("--reason", required=True)
+    rr.add_argument("--by", required=True, help="name of the person revoking")
+    rr.add_argument(
+        "--kind", choices=["human_expert", "human_technical", "ai_assisted"], required=True
+    )
+    rv.set_defaults(func=cmd_review)
+
+    ri = sub.add_parser(
+        "review-influence",
+        help="sensitivity of observables to the parameters of speculative components",
+    )
+    ri.add_argument("project", type=Path)
+    ri.add_argument("experiment", help="experiment id, id prefix or name")
+    ri.add_argument("-o", "--observable", action="append", required=True)
+    ri.add_argument("-r", "--replicates", type=int)
+    ri.set_defaults(func=cmd_review_influence)
 
     isb = sub.add_parser(
         "import-sbml", help="import an SBML model (needs the 'sbml' extra); reports issues"

@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from vitalis.application.experiments import ExperimentDefinition, RunOutcome
+from vitalis.application.experiments import ExperimentDefinition, RunOutcome, RunRecord
 from vitalis.discovery.comparisons import compare_conditions, mean_trajectory
 from vitalis.discovery.sensitivity import SensitivityReport, sensitivity_for_experiment
 from vitalis.discovery.sweeps import (
@@ -37,6 +37,7 @@ from vitalis.discovery.sweeps import (
     sweep_grid,
     value_labels,
 )
+from vitalis.domain.review import ReviewLevel
 from vitalis.ui.state import AppState
 from vitalis.ui.widgets import fill_table, heading, make_table, selected_payload
 
@@ -45,6 +46,28 @@ MAX_PLOTTED_CONDITIONS = 12
 
 # Okabe-Ito palette (colour-blind safe)
 PALETTE = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#000000"]
+
+
+def review_banner(records: list[RunRecord]) -> str:
+    """One line stating the review state the shown runs were computed with: the lowest
+    level among them, and every speculative component they used."""
+    if not records:
+        return ""
+    reviews = [r.review for r in records]
+    known = [r for r in reviews if r is not None]
+    if not known:
+        return "<span style='color:#8a6d00'>Review state not recorded for these runs.</span>"
+    lowest = min(known, key=lambda r: r.level.rank)
+    speculative = sorted({c for r in known for c in r.speculative})
+    text = lowest.release_label.capitalize()
+    if len(known) < len(reviews):
+        text += " (some runs have no recorded review state)"
+    if speculative:
+        text += ": speculative components: " + ", ".join(speculative)
+    color = "#1b5e20" if lowest.release_label == "scientifically reviewed" else "#8a6d00"
+    if lowest.level is ReviewLevel.UNREVIEWED:
+        color = "#b00020"
+    return f"<span style='color:{color}'>{text}</span>"
 
 
 class DiscoverWorkspace(QWidget):
@@ -80,6 +103,10 @@ class DiscoverWorkspace(QWidget):
             bar.addWidget(w)
         bar.addStretch(1)
         layout.addLayout(bar)
+        #: Review state of the runs shown; results of unreviewed models say so up front.
+        self.review_banner = QLabel()
+        self.review_banner.setWordWrap(True)
+        layout.addWidget(self.review_banner)
 
         split = QSplitter(Qt.Orientation.Vertical)
         self.plot = pg.PlotWidget()
@@ -188,6 +215,7 @@ class DiscoverWorkspace(QWidget):
                     self.outcomes.append(
                         RunOutcome(record=record, result=project.load_result(record.id))
                     )
+        self.review_banner.setText(review_banner([o.record for o in self.outcomes]))
         variables = [v.name for v in self.outcomes[0].result.variables] if self.outcomes else []
         current = self.variable_box.currentText()
         self.variable_box.blockSignals(True)

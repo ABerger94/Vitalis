@@ -35,6 +35,7 @@ from vitalis.application.experiments import (
     run_experiment,
 )
 from vitalis.application.model_diff import ModelDiff, diff_models
+from vitalis.application.reviews import review_problems, status_of
 from vitalis.data.atomic import atomic_write_text
 from vitalis.data.database import ProjectDatabase
 from vitalis.data.results_store import read_result, write_result
@@ -45,6 +46,13 @@ from vitalis.domain.provenance import (
     SoftwareEnvironment,
     observable_code_fingerprint,
     simulation_code_fingerprint,
+)
+from vitalis.domain.review import (
+    Reviewer,
+    ReviewLevel,
+    ReviewRecord,
+    ReviewStatus,
+    RunReview,
 )
 from vitalis.graph.serialization import canonical_json
 from vitalis.simulation.checkpoints import Checkpoint
@@ -63,6 +71,14 @@ class ImmutableRecordError(ProjectError):
     pass
 
 
+class ReviewRefusedError(ProjectError):
+    """A review record that may not be accepted; ``problems`` lists every reason."""
+
+    def __init__(self, problems: list[str]) -> None:
+        self.problems = problems
+        super().__init__("review refused:\n  " + "\n  ".join(problems))
+
+
 def _pretty(doc: Any) -> str:
     return json.dumps(json.loads(canonical_json(doc)), indent=2, sort_keys=True) + "\n"
 
@@ -73,6 +89,7 @@ class Project:
         self.manifest = manifest
         self.registry = registry
         self.db = ProjectDatabase(root / "project.db")
+        self._review_cache: dict[tuple[UUID, int], RunReview] = {}
         if not self.db.integrity_ok():
             raise ProjectError(f"project database at {root} failed its integrity check")
 
@@ -179,6 +196,109 @@ class Project:
     def list_models(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self.db.query("SELECT * FROM models ORDER BY name, version")]
 
+    # -- scientific review (spec: alopecia extension v1.1, §3) ---------------------------
+    def add_review(self, record: ReviewRecord) -> Path:
+        """Store a review record after checking it against the model version it names.
+
+        Refused (``ReviewRefusedError``, listing every reason) when a scoped component is
+        missing or has changed, when the level's preconditions do not hold, or, for a
+        revocation, when the revoked review does not exist or is already revoked."""
+        if self.db.query("SELECT 1 FROM reviews WHERE id=?", (str(record.id),)):
+            raise ImmutableRecordError(f"review {record.id} already exists")
+        if record.revokes is not None:
+            target = self.db.query("SELECT id FROM reviews WHERE id=?", (str(record.revokes),))
+            if not target:
+                raise ReviewRefusedError([f"there is no review {record.revokes} to revoke"])
+            if self.db.query("SELECT 1 FROM reviews WHERE revokes=?", (str(record.revokes),)):
+                raise ReviewRefusedError([f"review {record.revokes} is already revoked"])
+        else:
+            model = self.load_model(record.model_id, record.model_version)
+            problems = review_problems(record, model, self.registry)
+            if problems:
+                raise ReviewRefusedError(problems)
+        rel = Path("reviews") / f"{record.id}.json"
+        text = _pretty(record.model_dump(mode="json"))
+        atomic_write_text(self.root / rel, text)
+        with self.db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO reviews(id, model_id, model_version, level, revokes, "
+                "document_path, document_hash, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    str(record.id),
+                    str(record.model_id),
+                    record.model_version,
+                    record.level.value,
+                    str(record.revokes) if record.revokes else None,
+                    rel.as_posix(),
+                    hashlib.sha256(text.encode()).hexdigest(),
+                    utc_now().isoformat(),
+                ),
+            )
+            conn.executemany(
+                "INSERT INTO review_scope(review_id, component_kind, component_id, "
+                "content_hash) VALUES (?, ?, ?, ?)",
+                [
+                    (str(record.id), i.kind.value, str(i.component_id), i.content_hash)
+                    for i in record.scope
+                ],
+            )
+            detail = (
+                f"revokes {record.revokes}"
+                if record.revokes
+                else f"{record.level.value} by {record.reviewer.name} "
+                f"({record.reviewer.kind.value}); {len(record.scope)} component(s)"
+                + ("; composition" if record.composition else "")
+            )
+            self.db.audit(conn, "review.recorded", str(record.id), detail)
+        self._review_cache.clear()
+        return self.root / rel
+
+    def revoke_review(self, review_id: UUID | str, reason: str, reviewer: Reviewer) -> Path:
+        original = self.load_review(review_id)
+        return self.add_review(
+            ReviewRecord(
+                model_id=original.model_id,
+                model_version=original.model_version,
+                reviewer=reviewer,
+                level=ReviewLevel.UNREVIEWED,
+                revokes=original.id,
+                findings=(reason,),
+            )
+        )
+
+    def load_review(self, review_id: UUID | str) -> ReviewRecord:
+        rows = self.db.query("SELECT * FROM reviews WHERE id=?", (str(review_id),))
+        if not rows:
+            raise ProjectError(f"review {review_id} not found")
+        text = (self.root / rows[0]["document_path"]).read_text()
+        if hashlib.sha256(text.encode()).hexdigest() != rows[0]["document_hash"]:
+            raise ProjectError(f"review {review_id} document does not match its recorded hash")
+        return ReviewRecord.model_validate_json(text)
+
+    def list_reviews(self) -> list[ReviewRecord]:
+        """Every review record (revocations included), oldest first."""
+        rows = self.db.query("SELECT id FROM reviews ORDER BY recorded_at, id")
+        return [self.load_review(r["id"]) for r in rows]
+
+    def active_reviews(self) -> list[ReviewRecord]:
+        """Review records that are not revocations and have not been revoked."""
+        records = self.list_reviews()
+        revoked = {r.revokes for r in records if r.revokes is not None}
+        return [r for r in records if r.revokes is None and r.id not in revoked]
+
+    def review_status(self, model: ModelDefinition) -> ReviewStatus:
+        return status_of(model, self.active_reviews())
+
+    def _run_review(self, model_id: UUID, model_version: int) -> RunReview | None:
+        key = (model_id, model_version)
+        if key not in self._review_cache:
+            try:
+                model = self.load_model(model_id, model_version)
+            except ProjectError:
+                return None
+            self._review_cache[key] = RunReview.from_status(self.review_status(model))
+        return self._review_cache[key]
+
     # -- experiments -----------------------------------------------------------------------
     def _experiment_dir(self, experiment_id: UUID | str) -> Path:
         return self.root / "experiments" / str(experiment_id)
@@ -249,6 +369,7 @@ class Project:
             )
             write_result(self.root / rel, outcome.result)
             r = outcome.record.model_copy(update={"result_path": rel.as_posix()})
+        r = r.model_copy(update={"review": self._run_review(r.model_id, r.model_version)})
         with self.db.transaction() as conn:
             conn.execute(
                 "INSERT INTO runs(id, experiment_id, condition, replicate, seed, status, "

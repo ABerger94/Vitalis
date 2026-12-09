@@ -8,9 +8,13 @@ from typing import Any
 from PySide6.QtWidgets import QTextBrowser, QVBoxLayout, QWidget
 
 from vitalis.application.experiments import RunRecord
+from vitalis.domain.bridges import ScaleBridge
+from vitalis.domain.component_provenance import ComponentProvenance
 from vitalis.domain.entities import BiologicalEntity
+from vitalis.domain.evidence import EvidenceRecord
 from vitalis.domain.mechanisms.contract import MechanismContract
 from vitalis.domain.model import MechanismBinding, ModelDefinition
+from vitalis.domain.review import ComponentReview, ReviewLevel, ReviewStatus
 from vitalis.ui.state import AppState, InspectTarget
 
 
@@ -86,8 +90,63 @@ def entity_html(model: ModelDefinition, entity: BiologicalEntity) -> str:
     )
 
 
+def _level(level: ReviewLevel) -> str:
+    return level.value.replace("_", " ")
+
+
+def _evidence_name(model: ModelDefinition, evidence_id: Any) -> str:
+    if model.graph.has_evidence(evidence_id):
+        return model.graph.get_evidence(evidence_id).title or str(evidence_id)
+    return f"{evidence_id} (not in model)"
+
+
+def provenance_rows(
+    model: ModelDefinition, component: ComponentProvenance
+) -> list[tuple[str, object]]:
+    """Parameter sources, evidence assessments and species transfers of a component."""
+    sources = [
+        f"{name}: "
+        + (
+            "evidence " + ", ".join(_evidence_name(model, e) for e in src.evidence_ids)
+            if src.evidence_ids
+            else f"assumption: {src.assumption}"
+        )
+        for name, src in sorted(component.parameter_sources.items())
+    ]
+    assessments = [
+        f"{_evidence_name(model, e)}: supports {a.supports} — {a.claim}"
+        + (f" ({a.notes})" if a.notes else "")
+        for e, a in component.evidence_assessments.items()
+    ]
+    transfers = [
+        f"{_evidence_name(model, e)}: {t.assumption}; uncertainty: {t.uncertainty}; "
+        f"model treatment: {t.model_treatment}"
+        for e, t in component.species_transfers.items()
+    ]
+    return [
+        ("parameter sources", _list(sources)),
+        ("evidence assessments", _list(assessments)),
+        ("species transfers", _list(transfers)),
+    ]
+
+
+def review_rows(review: ComponentReview | None) -> list[tuple[str, object]]:
+    if review is None:
+        return []
+    level = _level(review.level)
+    if review.speculative:
+        level += " — speculative: never part of a scientifically reviewed release"
+    return [
+        ("review", level),
+        ("review records", _list([str(i)[:8] for i in review.review_ids])),
+    ]
+
+
 def binding_html(
-    model: ModelDefinition, binding: MechanismBinding, contract: MechanismContract | None
+    model: ModelDefinition,
+    binding: MechanismBinding,
+    contract: MechanismContract | None,
+    review: ComponentReview | None = None,
 ) -> str:
     ports = [
         f"{port}: "
@@ -101,6 +160,8 @@ def binding_html(
         ("parameters", _list([f"{k} = {q}" for k, q in binding.parameters.items()])),
         ("evidence status", binding.evidence_status.value),
         ("binding assumptions", _list(binding.assumptions)),
+        *review_rows(review),
+        *provenance_rows(model, binding),
     ]
     if contract is not None:
         rows += [
@@ -109,6 +170,57 @@ def binding_html(
             ("contract hash", contract.content_hash[:16]),
         ]
     return f"<h3>Mechanism binding: {_h(binding.ref)}</h3>" + _table(rows)
+
+
+def bridge_html(
+    model: ModelDefinition, bridge: ScaleBridge, review: ComponentReview | None = None
+) -> str:
+    return f"<h3>Scale bridge: {_h(bridge.label)}</h3>" + _table(
+        [
+            ("mapping", bridge.mapping.describe()),
+            ("target parameter", bridge.target_parameter),
+            ("validation status", bridge.validation_status.value),
+            ("evidence", _list([_evidence_name(model, e) for e in bridge.evidence_ids])),
+            *review_rows(review),
+            *provenance_rows(model, bridge),
+        ]
+    )
+
+
+def evidence_html(model: ModelDefinition, record: EvidenceRecord) -> str:
+    rows: list[tuple[str, object]] = [
+        ("type", record.evidence_type.value),
+        ("publication", record.publication_kind.value if record.publication_kind else "—"),
+        ("authors", ", ".join(record.authors) or "—"),
+        ("year", record.publication_year or "—"),
+        ("source", record.source_identifier or record.source_url or "—"),
+        ("claims", _list(record.supported_claims)),
+        ("limitations", _list(record.limitations)),
+        ("cited by", _list(model.evidence_citations(record.id))),
+    ]
+    v = record.verification
+    if v is not None:
+        ids = ", ".join(
+            f"{k} {x}" for k, x in (("DOI", v.doi), ("PMID", v.pmid), ("PMCID", v.pmcid)) if x
+        )
+        rows.append(
+            (
+                "verification",
+                f"verified in {v.database} by {v.verified_by} on "
+                f"{v.verified_at:%Y-%m-%d} ({ids}); bibliographic only, not claim support",
+            )
+        )
+    elif record.needs_verification:
+        rows.append(("verification", "NOT VERIFIED — not usable for a technical review"))
+    c = record.context
+    if c is None:
+        rows.append(("context", "not recorded — required for a biological review"))
+    else:
+        rows += [(k, v) for k, v in c.model_dump(mode="json").items() if v is not None]
+    if record.speculative:
+        rows.append(("speculative", "yes — excluded from scientifically reviewed releases"))
+    rows.append(("id", record.id))
+    return f"<h3>Evidence: {_h(record.title or record.id)}</h3>" + _table(rows)
 
 
 def contract_html(contract: MechanismContract) -> str:
@@ -145,7 +257,20 @@ def contract_html(contract: MechanismContract) -> str:
     )
 
 
-def run_html(record: RunRecord) -> str:
+def run_review_text(record: RunRecord) -> str:
+    r = record.review
+    if r is None:
+        return "not recorded (run predates review tracking)"
+    text = f"{r.release_label} at recording time"
+    if r.speculative:
+        text += "; speculative components: " + ", ".join(r.speculative)
+    return text
+
+
+def run_html(record: RunRecord, current: ReviewStatus | None = None) -> str:
+    rows: list[tuple[str, object]] = [("review", run_review_text(record))]
+    if current is not None:
+        rows.append(("review now", current.release_label))
     return f"<h3>Run {_h(str(record.id)[:8])}</h3>" + _table(
         [
             ("condition", f"{record.condition} (replicate {record.replicate})"),
@@ -191,6 +316,7 @@ def run_html(record: RunRecord) -> str:
                 f"{record.environment.numpy_version}, scipy {record.environment.scipy_version}",
             ),
             ("validation", _list(list(record.validation_issues))),
+            *rows,
         ]
     )
 
@@ -218,11 +344,16 @@ class InspectorPanel(QWidget):
             b: MechanismBinding = p["binding"]
             if registry is not None and registry.has(b.mechanism_key, b.mechanism_version):
                 contract = registry.get(b.mechanism_key, b.mechanism_version).contract
-            html = binding_html(p["model"], b, contract)
+            html = binding_html(p["model"], b, contract, self._component_review(p["model"], b.id))
+        elif target.kind == "bridge":
+            br: ScaleBridge = p["bridge"]
+            html = bridge_html(p["model"], br, self._component_review(p["model"], br.id))
+        elif target.kind == "evidence":
+            html = evidence_html(p["model"], p["record"])
         elif target.kind == "contract":
             html = contract_html(p["contract"])
         elif target.kind == "run":
-            html = run_html(p["record"])
+            html = run_html(p["record"], self._current_review(p["record"]))
         elif target.kind == "variable":
             model: ModelDefinition = p["model"]
             entity = model.graph.get_entity(p["entity_id"])
@@ -237,3 +368,28 @@ class InspectorPanel(QWidget):
         elif target.kind == "text":
             html = f"<h3>{_h(p.get('title', ''))}</h3><pre>{_h(p['text'])}</pre>"
         self.browser.setHtml(html or f"<i>Nothing to show for {target.kind}</i>")
+
+    def _status(self, model: ModelDefinition) -> ReviewStatus | None:
+        if self.state.project is None:
+            return None
+        try:
+            return self.state.project.review_status(model)
+        except Exception:
+            return None
+
+    def _component_review(
+        self, model: ModelDefinition, component_id: Any
+    ) -> ComponentReview | None:
+        status = self._status(model)
+        if status is None:
+            return None
+        return next((c for c in status.components if c.component_id == component_id), None)
+
+    def _current_review(self, record: RunRecord) -> ReviewStatus | None:
+        if self.state.project is None:
+            return None
+        try:
+            model = self.state.project.load_model(record.model_id, record.model_version)
+        except Exception:
+            return None
+        return self._status(model)

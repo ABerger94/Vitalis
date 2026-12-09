@@ -7,7 +7,10 @@ VITALIS is a scientific modeling platform first and a visualization platform sec
 Every simulation is reproducible, and every conclusion keeps its assumptions and evidence.
 
 - Specification: [`docs/architecture/technical-specification.md`](docs/architecture/technical-specification.md)
-- Current sprint: [`docs/development/sprint-08-plan.md`](docs/development/sprint-08-plan.md)
+- Alopecia research direction: [`docs/research/alopecia/specification.md`](docs/research/alopecia/specification.md);
+  current sprint: [`sprint-a1-plan.md`](docs/research/alopecia/sprint-a1-plan.md)
+  (scientific review records and provenance)
+- Engine sprints: [`docs/development/sprint-08-plan.md`](docs/development/sprint-08-plan.md)
   (previous: [`sprint-07`](docs/development/sprint-07-plan.md),
   [`sprint-06`](docs/development/sprint-06-plan.md),
   [`sprint-05`](docs/development/sprint-05-plan.md),
@@ -24,7 +27,8 @@ Every simulation is reproducible, and every conclusion keeps its assumptions and
 | Living Systems Graph | entities, typed relationships with formal semantics, traversal, validation, canonical hashing |
 | Mechanism Contract System | immutable versioned contracts; mass action (ODE + SSA, vectorized kernel), Michaelis–Menten, Hill-regulated gene expression (activation/repression, ODE + SSA); cellular uptake, passive transport, growth, division and death |
 | Hybrid Simulation Engine | lifecycle, ODE (SciPy, dense output), exact stochastic (Gillespie) and agent-based cell-population solvers (exact division/death events by root finding; optional second-order operator splitting for thousands of cells), event queue with timed interventions, pause/resume/cancel, bitwise-exact checkpoints |
-| Evidence & Provenance | evidence records cited by entities, mechanisms and bridges (editable in Construct), run records with versions, seeds, environment, events and data hashes; model version lineage and diffs |
+| Evidence & Provenance | evidence records cited by entities, mechanisms and bridges (editable in Construct) with biological context (species, site, system) and bibliographic verification (PubMed / Europe PMC); per-component parameter sources, evidence assessments and species-transfer annotations; run records with versions, seeds, environment, events and data hashes; model version lineage and diffs |
+| Scientific review | three review levels (unreviewed, technically reviewed, biologically reviewed: credentialed human experts only), pinned to component content hashes and voided by edits; a model's level is the minimum over its components; runs record the level they were computed with; speculative components are listed and their influence measured (`vitalis review`, `vitalis review-influence`) |
 | Discovery | observables, one- and two-parameter sweeps with heat maps, reuse of identical runs and cached observables, condition comparisons (CI, Welch), normalized local sensitivity (replicates with common random numbers and standard errors for stochastic models) |
 | Adaptive Fidelity | manual representation choice (continuous concentration / discrete count / cell population), always recorded |
 | Interoperability | SBML L2/L3 core import (rate laws recognised as mechanisms, exact or refused with reasons; 0 failures over the SBML Test Suite) and SBML L3V2 export, round-trip tested |

@@ -31,6 +31,7 @@ from vitalis.domain.mechanisms.registry import MechanismRegistry, MechanismRegis
 from vitalis.domain.model import ModelDefinition
 from vitalis.domain.provenance import SoftwareEnvironment
 from vitalis.domain.representation import Representation
+from vitalis.domain.review import RunReview
 from vitalis.domain.units import Quantity
 from vitalis.graph.serialization import content_hash
 from vitalis.simulation.checkpoints import Checkpoint
@@ -253,6 +254,16 @@ class RunRecord(BaseModel):
     #: Set when this run was not executed but reused: an earlier completed run with the
     #: same run key (same model, configuration, overrides and seed) computed it.
     reused_from: UUID | None = None
+    #: Review state of the model's components when the run was recorded (spec: alopecia
+    #: extension v1.1, §3.3). Omitted when unset (records made before reviews existed).
+    review: RunReview | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_review(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if self.review is None:
+            data.pop("review", None)
+        return data
 
 
 def mechanism_records(

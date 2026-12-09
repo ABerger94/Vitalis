@@ -1,6 +1,6 @@
 # Sprint A1: Scientific governance foundation
 
-**Status:** Proposed.  
+**Status:** Implemented (see §5).  
 **Branch:** `claude/vitalis-tech-spec-9v0fnm`.  
 **Implements:** [specification](specification.md) §3 (review states, review records,
 propagation, species context, evidence lifecycle) and the reference registry.  
@@ -182,3 +182,23 @@ Exploratory runs need none of this: anything can run, and its level is shown.
 - The rule it cannot enforce (that a reviewer is human) is documented.
 - Existing behaviour and hashes are unchanged.
 - Full test suite, lint and strict type checks pass.
+
+## 5. Implementation notes
+
+- Domain: `domain/review.py`, `domain/component_provenance.py`, evidence context and
+  verification in `domain/evidence.py`, component hashes in `domain/model.py`.
+- Rules: `application/reviews.py` (preconditions, status, speculative parameters,
+  templates); storage in `Project.add_review`, `revoke_review`, `load_review`,
+  `review_status` (schema v4: `reviews`, `review_scope`).
+- Interfaces: `vitalis review status|template|add|revoke`, `vitalis review-influence`,
+  review lines in `vitalis show`; inspector rows for bindings, bridges, evidence and
+  runs; the Discover review banner; Construct "Provenance…" and "Context and
+  verification…" editors (structured JSON, validated on OK).
+- Tests: `tests/integration/test_reviews.py` (items 1–7 of §2) and the review test in
+  `tests/ui/test_desktop_shell.py` (item 8).
+- Not enforceable in software, and documented here and in the specification: that the
+  person named as a `human_expert` is a human with the stated credentials. The software
+  refuses biological review from `ai_assisted` and credential-less reviewers; AI
+  assistants working on this repository never create `human_expert` records.
+- Not yet done: the curated `examples/alopecia_evidence/` library (§1.8). It waits on the
+  project owner verifying R1–R8, R10 and R11.
