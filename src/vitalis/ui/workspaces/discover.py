@@ -30,7 +30,13 @@ from PySide6.QtWidgets import (
 from vitalis.application.experiments import ExperimentDefinition, RunOutcome
 from vitalis.discovery.comparisons import compare_conditions, mean_trajectory
 from vitalis.discovery.sensitivity import SensitivityReport, sensitivity_for_experiment
-from vitalis.discovery.sweeps import SweepGrid, make_sweep, parse_axis, sweep_grid
+from vitalis.discovery.sweeps import (
+    SweepGrid,
+    make_sweep,
+    parse_axis,
+    sweep_grid,
+    value_labels,
+)
 from vitalis.ui.state import AppState
 from vitalis.ui.widgets import fill_table, heading, make_table, selected_payload
 
@@ -454,6 +460,11 @@ class DiscoverWorkspace(QWidget):
             size=14, symbol="s", pen=pg.mkPen("#D55E00", width=2.5), brush=pg.mkBrush(None)
         )
         self.sweep_plot.addItem(self.sweep_marker)
+        # grid points whose mean rests on fewer than all planned replicates
+        self.sweep_incomplete = pg.ScatterPlotItem(
+            size=9, symbol="x", pen=pg.mkPen("#555555", width=1.5), brush=pg.mkBrush("#555555")
+        )
+        self.sweep_plot.addItem(self.sweep_incomplete)
         self.sweep_image.mouseClickEvent = self._sweep_clicked
         layout.addWidget(self.sweep_plot, 1)
         return tab
@@ -466,7 +477,8 @@ class DiscoverWorkspace(QWidget):
         try:
             axes = [parse_axis(t.text()) for t in (self.sweep_axis1, self.sweep_axis2) if t.text()]
             name = self.sweep_name.text().strip() or f"{base.name} sweep"
-            sweep = make_sweep(base, name, axes)
+            model = project.load_model(base.model_id, base.model_version)
+            sweep = make_sweep(base, name, axes, model=model, registry=project.registry)
         except ValueError as exc:
             self.sweep_status.setText(f"Cannot create the sweep: {exc}")
             return None
@@ -483,6 +495,7 @@ class DiscoverWorkspace(QWidget):
         self.grid = None
         self.sweep_image.clear()
         self.sweep_marker.clear()
+        self.sweep_incomplete.clear()
         if project is None or definition is None or not definition.sweep:
             self.sweep_status.setText(
                 "This experiment is not a sweep. Describe one or two axes above to create one."
@@ -505,28 +518,41 @@ class DiscoverWorkspace(QWidget):
             image = np.where(np.isfinite(mean), mean, np.nan)
             self.sweep_image.setImage(image, autoLevels=False)
             lo, hi = float(finite.min()), float(finite.max())
-            self.sweep_colorbar.setLevels((lo, hi if hi > lo else lo + 1e-12))
+            # differences at rounding level are not data: show such a grid as uniform
+            # rather than stretching them across the whole colour map
+            span = max(abs(lo), abs(hi), 1e-300)
+            if hi - lo <= 1e-9 * span:
+                lo, hi = lo - 0.5 * span, hi + 0.5 * span
+            self.sweep_colorbar.setLevels((lo, hi))
         self.sweep_image.setRect(0, 0, mean.shape[1], mean.shape[0])
+        short = (grid.n < grid.replicates).reshape(mean.shape)
+        rows_idx, cols_idx = np.nonzero(short)
+        self.sweep_incomplete.setData(cols_idx + 0.5, rows_idx + 0.5)
         rows = grid.axes[0]
         cols = grid.axes[1] if len(grid.axes) > 1 else None
         left, bottom = self.sweep_plot.getAxis("left"), self.sweep_plot.getAxis("bottom")
-        left.setTicks([[(i + 0.5, f"{q.value:g}") for i, q in enumerate(rows.values)]])
+        left.setTicks([[(i + 0.5, label) for i, label in enumerate(value_labels(rows))]])
         left.setLabel(f"{rows.reference} [{rows.values[0].unit}]")
         if cols is not None:
-            bottom.setTicks([[(j + 0.5, f"{q.value:g}") for j, q in enumerate(cols.values)]])
+            bottom.setTicks([[(j + 0.5, label) for j, label in enumerate(value_labels(cols))]])
             bottom.setLabel(f"{cols.reference} [{cols.values[0].unit}]")
         else:
             bottom.setTicks([[]])
             bottom.setLabel("")
         self.sweep_plot.setTitle(f"{grid.observable} [{grid.unit}] — mean over replicates")
         self.sweep_plot.autoRange()
-        missing = int((grid.n == 0).sum())
         control = "" if not np.isfinite(grid.control_mean) else f"{grid.control_mean:.4g}"
         self.sweep_status.setText(
             f"{grid.mean.size} grid points"
-            + (f", {missing} without completed runs" if missing else "")
+            + (
+                f"; range {float(finite.min()):.4g} to {float(finite.max()):.4g} {grid.unit}"
+                if finite.size
+                else ""
+            )
             + (f"; control {control} {grid.unit}" if control else "")
             + ". Click a cell to inspect its runs."
+            + (" An x marks points with fewer than all planned replicates." if short.any() else "")
+            + "".join(f"\nNote: {note}." for note in grid.caveats())
         )
         if self.selected_point is not None:
             self._mark_point(self.selected_point)
@@ -549,10 +575,19 @@ class DiscoverWorkspace(QWidget):
         self._mark_point(condition)
         mean = grid.mean.reshape(names.shape)[row, col]
         se = grid.se.reshape(names.shape)[row, col]
-        n = int(grid.n.reshape(names.shape)[row, col])
-        value = "no completed runs" if n == 0 else f"{mean:.4g} {grid.unit}"
+        idx = np.unravel_index(row * names.shape[1] + col, grid.n.shape)
+        n = int(grid.n[idx])
+        value = "no defined values" if n == 0 else f"{mean:.4g} {grid.unit}"
         if n > 1:
-            value += f" ± {se:.2g} (SE, n={n})"
+            value += f" ± {se:.2g} (SE)"
+        value += f"; n={n} of {grid.replicates} planned"
+        for count, label in (
+            (int(grid.n_undefined[idx]), "undefined"),
+            (int(grid.n_failed[idx]), "failed"),
+            (int(grid.n_missing[idx]), "not run"),
+        ):
+            if count:
+                value += f", {count} {label}"
         self.sweep_status.setText(f"{condition}: {value}")
         self.redraw()
         if condition in self.curves:

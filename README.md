@@ -66,8 +66,11 @@ python scripts/benchmarks/simulation_baseline.py --sizes 10 100 1000 --glucose 0
 `vitalis run` executes only the runs that are missing. In sequential mode it checkpoints
 under `experiments/<id>/checkpoints/` and continues an interrupted run exactly where it
 stopped. A run whose inputs are identical to a completed run (same model content, solver,
-overrides, seed, mechanism versions and VITALIS version) is recorded as a reuse of it
-instead of being simulated again; `--no-reuse` turns this off.
+overrides, seed, mechanism versions, software environment and simulation code) is
+recorded as a reuse of it instead of being simulated again; `--no-reuse` turns this off.
+`sweep-map` marks grid points whose mean rests on fewer than all planned replicates and
+states what each grid needs for interpretation (see the
+[Sprint 8 audit](docs/development/sprint-08-plan.md#audit-correctness-review-before-sprint-9)).
 
 ## Minimal API example
 

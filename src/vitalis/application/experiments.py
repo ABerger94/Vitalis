@@ -40,6 +40,10 @@ from vitalis.simulation.factory import COMPATIBLE_SOLVERS, compile_for, create_s
 from vitalis.simulation.results import SimulationResult
 from vitalis.simulation.solvers.base import SolverConfiguration
 
+#: Version of the run-key recipe (:meth:`ExperimentDefinition.run_key`). Keys of another
+#: format never match, so changing the recipe can only prevent reuse, never cause it.
+RUN_KEY_FORMAT = 2
+
 
 class ExperimentCondition(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -145,18 +149,28 @@ class ExperimentDefinition(BaseModel):
     def config_hash(self) -> str:
         return content_hash(self.model_dump(mode="json"))
 
-    def run_key(self, condition: str, seed: int, mechanisms: Any, vitalis_version: str) -> str:
+    def run_key(
+        self,
+        condition: str,
+        seed: int,
+        mechanisms: Any,
+        environment: SoftwareEnvironment,
+        code_fingerprint: str,
+    ) -> str:
         """Identity of a simulation: everything that determines its result, and nothing
         else (no names, ids or dates). Two runs with the same key compute the same thing,
         so a completed one can be reused instead of being executed again.
 
         ``mechanisms`` are the run's mechanism version records (key, version, contract
-        hash); the VITALIS version is included so that an upgrade never reuses results
-        computed by older code.
+        hash). ``environment`` (VITALIS, Python, NumPy and SciPy versions, platform) and
+        ``code_fingerprint`` (:func:`~vitalis.domain.provenance.simulation_code_fingerprint`)
+        tie the key to the software that computes the result, so changed code, even
+        without a version bump, never reuses results computed by other code.
         """
         c = self.condition(condition).model_dump(mode="json")
         return content_hash(
             {
+                "key_format": RUN_KEY_FORMAT,
                 "model_hash": self.model_hash,
                 "representation": self.representation.value,
                 "solver": self.solver.model_dump(mode="json"),
@@ -167,7 +181,8 @@ class ExperimentDefinition(BaseModel):
                 "mechanisms": sorted(
                     (str(m.binding_id), m.key, m.version, m.contract_hash) for m in mechanisms
                 ),
-                "vitalis_version": vitalis_version,
+                "environment": environment.model_dump(mode="json"),
+                "code": code_fingerprint,
             }
         )
 

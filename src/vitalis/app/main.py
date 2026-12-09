@@ -372,7 +372,8 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     with Project.open(args.project) as project:
         base = project.load_experiment(_find_experiment(project, args.base))
         try:
-            sweep = make_sweep(base, args.name, axes)
+            model = project.load_model(base.model_id, base.model_version)
+            sweep = make_sweep(base, args.name, axes, model=model, registry=project.registry)
         except ValueError as exc:
             print(f"error: {exc}")
             return 2
@@ -396,7 +397,7 @@ def _fmt(value: float, se: float) -> str:
 def cmd_sweep_map(args: argparse.Namespace) -> int:
     """Print (or export) an observable over a sweep's grid."""
     from vitalis.application.projects import Project
-    from vitalis.discovery.sweeps import sweep_grid
+    from vitalis.discovery.sweeps import sweep_grid, value_labels
 
     with Project.open(args.project) as project:
         try:
@@ -412,21 +413,28 @@ def cmd_sweep_map(args: argparse.Namespace) -> int:
         f"{grid.observable} ({grid.unit or '?'}); "
         f"control {_fmt(grid.control_mean, grid.control_se)}"
     )
+
+    def cell(idx: tuple[int, ...]) -> str:
+        text = _fmt(float(grid.mean[idx]), float(grid.se[idx]))
+        return text + ("*" if grid.incomplete(idx) else "")
+
     if len(grid.axes) == 2:
         rows, cols = grid.axes
-        width = 14
-        print(f"{rows.reference + ' \\ ' + cols.reference:<{width + 4}}"
-              + "".join(f"{q.value:>{width}g}" for q in cols.values))  # fmt: skip
-        for i, q in enumerate(rows.values):
-            cells = "".join(f"{_fmt(grid.mean[i, j], grid.se[i, j]):>{width}}"
-                            for j in range(len(cols.values)))  # fmt: skip
-            print(f"{q.value:<{width + 4}g}{cells}")
+        row_labels, col_labels = value_labels(rows), value_labels(cols)
+        width = max(14, *(len(c) + 2 for c in col_labels))
+        lead = max(len(rows.reference + " \\ " + cols.reference), *map(len, row_labels)) + 2
+        print(f"{rows.reference + ' \\ ' + cols.reference:<{lead}}"
+              + "".join(f"{c:>{width}}" for c in col_labels))  # fmt: skip
+        for i, label in enumerate(row_labels):
+            cells = "".join(f"{cell((i, j)):>{width}}" for j in range(len(col_labels)))
+            print(f"{label:<{lead}}{cells}")
     else:
         for idx in np.ndindex(grid.conditions.shape):
-            cell = _fmt(float(grid.mean[idx]), float(grid.se[idx]))
-            print(f"  {grid.conditions[idx]:<40} {cell}")
+            print(f"  {grid.conditions[idx]:<40} {cell(idx)}")
     if not grid.complete:
-        print(f"{int((grid.n == 0).sum())} grid points have no completed runs yet")
+        print(f"* mean over fewer than the {grid.replicates} planned replicate(s)")
+    for note in grid.caveats():
+        print(f"note: {note}")
     return 0
 
 
