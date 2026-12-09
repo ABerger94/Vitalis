@@ -38,10 +38,13 @@ def _batches(case: str, n_batches: int, r: int, rng: np.random.Generator):  # ty
     ("case", "naive_direction"),
     [("independent", "under"), ("correlated", "over")],
 )
-def test_delta_method_se_matches_spread_across_batches(case: str, naive_direction: str) -> None:
+@pytest.mark.parametrize("replicates", [10, 20, 40])
+def test_delta_method_se_matches_spread_across_batches(
+    case: str, naive_direction: str, replicates: int
+) -> None:
     rng = np.random.default_rng(2024)
     estimates, reported, naive = [], [], []
-    for d, y in _batches(case, 4000, 20, rng):
+    for d, y in _batches(case, 4000, replicates, rng):
         s, se = ratio_sensitivity(d, y, 1.0)
         assert se is not None
         estimates.append(s)
