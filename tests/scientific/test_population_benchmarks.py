@@ -19,6 +19,7 @@ from vitalis.biology.cellular.examples import (
     build_resource_limited_population,
     cellular,
     mass_action,
+    hill_synthesis,
     population_scaffold,
     species,
 )
@@ -576,3 +577,39 @@ def test_second_order_mass_action_decay_matches_analytic_solution() -> None:
     np.testing.assert_allclose(result.series("A"), expected, rtol=1e-6, atol=1e-10)
     assert np.all(result.series("A") > 0)
     assert np.all(np.diff(result.series("A")) < 0)
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_rate"),
+    [
+        ("activation", 0.2 + 1.2 * (0.5**2) / (1.0**2 + 0.5**2)),
+        ("repression", 0.2 + 1.2 * (1.0**2) / (1.0**2 + 0.5**2)),
+    ],
+)
+def test_hill_gene_regulation_matches_constant_regulator_analytic_trajectory(
+    mode: str, expected_rate: float
+) -> None:
+    """A fixed regulator gives constant Hill-controlled synthesis and a linear product trace."""
+    model, pop, cell, _ = population_scaffold(f"hill_{mode}", environment=None)
+    regulator = species(model, cell, "Regulator")
+    product = species(model, cell, "Product")
+    model.add_binding(
+        hill_synthesis(
+            f"{mode} expression",
+            mode,
+            product=product,
+            regulator=regulator,
+            basal=Q(0.2, "mM/h"),
+            vmax=Q(1.2, "mM/h"),
+            K=Q(1.0, "mM"),
+            n=Q(2.0, "1"),
+        )
+    )
+    model.set_initial(pop.id, Q(1, "cells"), "count")
+    model.set_initial(cell.id, Q(50, "fL"), "volume")
+    model.set_initial(regulator.id, Q(0.5, "mM"))
+    model.set_initial(product.id, Q(0.1, "mM"))
+
+    result = run(model, t_end=4.0, interval=0.1)
+    expected = 0.1 + expected_rate * result.times
+    np.testing.assert_allclose(result.series("Product"), expected, rtol=1e-6, atol=1e-9)
