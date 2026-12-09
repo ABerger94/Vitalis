@@ -43,7 +43,7 @@ vitalis versions ./demo-project enzyme
 vitalis diff ./demo-project enzyme   # latest version vs the one before
 vitalis sensitivity ./demo-project "Catalytic rate doubling" -o max:ES -o "time_to(0.5):P"
 vitalis sensitivity ./demo-project "Energy metabolism" -o "max:Cells.count" -r 8 \
-    -p glycolysis.k -p "ATP -> growth rate.amplitude"   # stochastic: ± standard error
+    -p glycolysis.k -p "ATP -> growth rate.amplitude"   # stochastic: ± standard error (~5 min)
 vitalis show ./demo-project <run-id-prefix>
 vitalis reproduce ./demo-project <run-id-prefix>
 python examples/basic_reaction/run_basic_reaction.py
