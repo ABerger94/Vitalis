@@ -361,7 +361,7 @@ class PopulationSimulation:
                 (X.shape[0],),
             )
             if not np.all(np.isfinite(threshold)) or np.any(threshold <= 0):
-                raise ValueError(
+                raise SolverError(
                     "division volume_threshold must remain finite and strictly positive "
                     "for every cell, including dynamically bridged values"
                 )
@@ -821,7 +821,7 @@ class PopulationSimulation:
             not np.all(np.isfinite(p.X))
             or not np.all(np.isfinite(p.env))
             or not np.all(np.isfinite(p.H))
-            or not np.all(np.isfinite(p.E))
+            or (self.model.deaths and not np.all(np.isfinite(p.E)))
         ):
             report.error("state.non_finite", "non-finite values in the final population state")
             return report
