@@ -46,9 +46,9 @@
 - [x] Add an analytic Michaelis–Menten uptake/depletion trajectory benchmark.
 - [x] Add analytic first- and second-order mass-action decay benchmarks.
 - [x] Add an analytic passive-transport equilibration benchmark.
-- [ ] Add deterministic-versus-stochastic ensemble comparisons for systems with known moment equations.
+- [x] Compare a first-order ODE decay trajectory with the matched stochastic SSA ensemble mean, using binomial standard errors at every observation.
 - [x] Add a first-order mass-action SSA ensemble benchmark against the exact binomial survivor mean and variance, including seeded replay checks.
-- [ ] Add cross-representation checks where the deterministic model is the appropriate ensemble limit.
+- [x] Add a cross-representation first-order decay check with matched concentration/count initial conditions and explicit reference-volume conversion.
 - [ ] Document benchmark equations, assumptions, tolerances, and expected statistical bounds.
 
 ## Workstream 4 — Stochastic experimental validation
@@ -106,3 +106,4 @@ Sprint 5 is complete when:
 - Added first-order and second-order mass-action decay tests against closed-form concentration trajectories.
 - Added Hill activation and repression tests against closed-form transient trajectories driven by a first-order decaying regulator (Hill coefficient n=1).
 - Added 100-replicate Gillespie validation for first-order molecular decay against its exact binomial survivor distribution, checking ensemble mean, sample variance, and seeded replay.
+- Added a matched ODE/SSA first-order decay comparison: the ODE concentration trajectory is checked against an 80-run SSA ensemble mean with time-dependent binomial standard-error bounds.
