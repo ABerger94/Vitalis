@@ -386,9 +386,10 @@ def test_dynamic_bridge_outputs_must_respect_target_parameter_domain(
     object.__setattr__(
         bridge, "mapping", lambda x: np.full(np.asarray(x).shape, invalid_value)
     )
-    growth = next(rule for rule in compiled.rules if rule.setup.binding_ref == "growth")
-    with pytest.raises(ValueError, match=message):
-        simulation._params(growth, compiled.x0.reshape(1, -1), compiled.env0)
+    result = simulation.run()
+    assert result.status is SimulationStatus.FAILED
+    assert "invalid runtime parameter or bridge" in str(result.validation)
+    assert message in str(result.validation)
 
 
 def test_zero_uptake_saturation_constant_is_rejected_during_compilation() -> None:
