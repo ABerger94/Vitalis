@@ -95,3 +95,72 @@ def test_stochastic_model_se_matches_spread_across_independent_batches(registry)
     assert 0.6 < float(np.mean(reported)) / empirical < 1.6
     pooled_se = empirical / math.sqrt(n_batches)
     assert abs(float(np.mean(estimates)) - 1.0) < 4 * pooled_se + 0.02
+
+
+def test_deterministic_sensitivity_finite_difference_bias_converges_quadratically(
+    reaction_model, registry
+) -> None:  # type: ignore[no-untyped-def]
+    """For A(t)=A0 exp(-k t), central relative-step bias is O(h^2).
+
+    The exact normalized sensitivity is -k*T. Its finite-step central-difference
+    counterpart is -sinh(k*T*h)/h, so this test isolates truncation bias from
+    stochastic sampling error and ODE solver error.
+    """
+    k, t_end = 0.3, 10.0
+    model = reaction_model(
+        {"A": __import__("vitalis.domain.units", fromlist=["Q"]).Q(50.0, "uM")},
+        [("decay", [("A", 1)], [], __import__("vitalis.domain.units", fromlist=["Q"]).Q(k, "1/s"))],
+    )
+    cfg = SolverConfiguration(kind=SolverKind.ODE, t_end=t_end, observation_interval=0.5)
+    steps = (0.2, 0.1, 0.05, 0.025)
+    errors = []
+    for step in steps:
+        report = local_sensitivity(
+            model,
+            registry,
+            Representation.CONCENTRATION,
+            cfg,
+            ["final:A"],
+            parameters=["decay.k"],
+            relative_step=step,
+        )
+        (entry,) = report.entries
+        expected_finite_step = -math.sinh(k * t_end * step) / step
+        assert entry.normalized == pytest.approx(expected_finite_step, rel=2e-5, abs=2e-6)
+        assert entry.normalized_se is None
+        errors.append(abs(entry.normalized - (-k * t_end)))
+
+    assert all(larger > smaller for larger, smaller in zip(errors, errors[1:], strict=True))
+    assert errors[0] / errors[1] == pytest.approx(4.0, rel=0.03)
+    assert errors[1] / errors[2] == pytest.approx(4.0, rel=0.03)
+    assert errors[2] / errors[3] == pytest.approx(4.0, rel=0.04)
+
+
+def test_stochastic_sensitivity_step_sizes_report_sampling_uncertainty(registry) -> None:  # type: ignore[no-untyped-def]
+    """For birth-death transcription, the exact normalized sensitivity is one.
+
+    Common seeds couple baseline/up/down evaluations within each replicate. Across
+    step sizes the estimate is checked against its own delta-method SE; no monotonic
+    precision claim is made because discrete event paths can desynchronize as rates move.
+    """
+    model = build_birth_death_model(2.0, 0.1)
+    cfg = SolverConfiguration(kind=SolverKind.STOCHASTIC_SSA, t_end=60, observation_interval=1)
+    seeds = tuple(range(5000, 5064))
+    for step in (0.2, 0.1, 0.05):
+        report = local_sensitivity(
+            model,
+            registry,
+            Representation.COUNT,
+            cfg,
+            ["final:mRNA"],
+            parameters=["transcription.k"],
+            relative_step=step,
+            seeds=seeds,
+        )
+        (entry,) = report.entries
+        assert entry.normalized_se is not None
+        assert math.isfinite(entry.normalized)
+        assert math.isfinite(entry.normalized_se)
+        # The expected sensitivity is one; uncertainty, not an arbitrary fixed tolerance,
+        # determines how far an individual stochastic estimate may deviate.
+        assert abs(entry.normalized - 1.0) < 4.0 * entry.normalized_se + 0.05
