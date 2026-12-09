@@ -1,0 +1,153 @@
+"""Biological entities: identity, typed properties and declared state variables.
+
+Biological *state* is separated from biological *identity*: an entity describes what
+something is; its changing values (concentration, energy, expression) live in the
+simulation state and are keyed by ``(entity_id, variable)``.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from vitalis.domain.evidence import EvidenceStatus
+from vitalis.domain.identifiers import new_id, utc_now
+from vitalis.domain.scales import BiologicalScale
+from vitalis.domain.units import parse_unit
+
+
+class EntityType(StrEnum):
+    MOLECULE = "molecule"
+    GENE = "gene"
+    RNA = "rna"
+    PROTEIN = "protein"
+    METABOLITE = "metabolite"
+    REACTION = "reaction"
+    PATHWAY = "pathway"
+    ORGANELLE = "organelle"
+    CELL = "cell"
+    CELL_TYPE = "cell_type"
+    TISSUE = "tissue"
+    ORGAN = "organ"
+    ORGANISM = "organism"
+    POPULATION = "population"
+    ENVIRONMENT = "environment"
+    ECOSYSTEM = "ecosystem"
+    STRUCTURE = "structure"
+
+
+#: Entity types whose state can be represented as an amount / concentration / count.
+MOLECULAR_SPECIES_TYPES: frozenset[str] = frozenset(
+    {
+        EntityType.MOLECULE,
+        EntityType.GENE,
+        EntityType.RNA,
+        EntityType.PROTEIN,
+        EntityType.METABOLITE,
+    }
+)
+
+
+class EntityTypeRegistry:
+    """Known entity types with their default scale. Extensible by plugins."""
+
+    _DEFAULT_SCALES: dict[str, str] = {
+        EntityType.MOLECULE: BiologicalScale.MOLECULAR,
+        EntityType.GENE: BiologicalScale.MOLECULAR,
+        EntityType.RNA: BiologicalScale.MOLECULAR,
+        EntityType.PROTEIN: BiologicalScale.MOLECULAR,
+        EntityType.METABOLITE: BiologicalScale.MOLECULAR,
+        EntityType.REACTION: BiologicalScale.MOLECULAR,
+        EntityType.PATHWAY: BiologicalScale.MOLECULAR,
+        EntityType.ORGANELLE: BiologicalScale.SUBCELLULAR,
+        EntityType.CELL: BiologicalScale.CELLULAR,
+        EntityType.CELL_TYPE: BiologicalScale.CELLULAR,
+        EntityType.TISSUE: BiologicalScale.TISSUE,
+        EntityType.ORGAN: BiologicalScale.ORGAN,
+        EntityType.ORGANISM: BiologicalScale.ORGANISM,
+        EntityType.POPULATION: BiologicalScale.POPULATION,
+        EntityType.ENVIRONMENT: BiologicalScale.ECOSYSTEM,
+        EntityType.ECOSYSTEM: BiologicalScale.ECOSYSTEM,
+        EntityType.STRUCTURE: BiologicalScale.SUBCELLULAR,
+    }
+
+    def __init__(self) -> None:
+        self._types: dict[str, str] = {str(k): str(v) for k, v in self._DEFAULT_SCALES.items()}
+
+    def register(self, entity_type: str, default_scale: str) -> None:
+        if entity_type in self._types:
+            raise ValueError(f"entity type '{entity_type}' is already registered")
+        self._types[entity_type] = default_scale
+
+    def is_known(self, entity_type: str) -> bool:
+        return entity_type in self._types
+
+    def default_scale(self, entity_type: str) -> str:
+        return self._types[entity_type]
+
+
+DEFAULT_ENTITY_TYPES = EntityTypeRegistry()
+
+
+class Property(BaseModel):
+    """A typed, optionally unit-bearing, sourced property of an entity."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    value: float | int | bool | str | list[Any] | dict[str, Any] | None
+    unit: str | None = None
+    uncertainty: float | None = None
+    valid_range: tuple[float | None, float | None] | None = None
+    allowed_values: list[str] | None = None  # enumerated states
+    source_references: list[str] = Field(default_factory=list)
+
+    @field_validator("unit")
+    @classmethod
+    def _check_unit(cls, v: str | None) -> str | None:
+        if v is not None:
+            parse_unit(v)
+        return v
+
+
+class StateVariableSpec(BaseModel):
+    """Declares a state variable an entity carries during simulation."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = "amount"
+    description: str | None = None
+    unit: str | None = None  # declared/preferred unit; dimension is checked at compile time
+    non_negative: bool = True
+
+
+class BiologicalEntity(BaseModel):
+    """A biological thing with a stable identity.
+
+    Adjacency (relationships, mechanism bindings) is owned by the graph and the model
+    definition, not duplicated on the entity, so there is a single authoritative copy.
+    """
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    id: UUID = Field(default_factory=new_id)
+    entity_type: str
+    name: str = Field(min_length=1)
+    description: str | None = None
+    biological_scale: str = ""
+    properties: dict[str, Property] = Field(default_factory=dict)
+    state_schema: dict[str, StateVariableSpec] = Field(default_factory=dict)
+    evidence_ids: list[UUID] = Field(default_factory=list)
+    evidence_status: EvidenceStatus = EvidenceStatus.UNVALIDATED
+    source_references: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    def model_post_init(self, __context: Any) -> None:
+        if not self.biological_scale and DEFAULT_ENTITY_TYPES.is_known(self.entity_type):
+            self.biological_scale = DEFAULT_ENTITY_TYPES.default_scale(self.entity_type)
+        if not self.state_schema and self.entity_type in MOLECULAR_SPECIES_TYPES:
+            self.state_schema = {"amount": StateVariableSpec()}
