@@ -1,0 +1,93 @@
+# Sprint 5: Scientific validation and numerical reliability
+
+**Branch:** `sprint-5/scientific-validation`  
+**Status:** In progress  
+**Primary objective:** Make invalid cellular configurations fail during compilation, protect runtime calculations from invalid dynamically bridged parameters, and expand scientific/numerical validation before adding new model formats or performance features.
+
+## Sprint principles
+
+1. Reject invalid model parameters before simulation whenever they are statically knowable.
+2. Guard runtime values supplied by scale bridges; static validation cannot guarantee a dynamic mapping stays in its valid domain.
+3. Test mathematical properties and known solutions, not only implementation details.
+4. Separate stochastic sampling uncertainty, finite-difference bias, and numerical integration error in reports.
+5. Preserve reproducibility, checkpoint compatibility, and existing model hashes unless a documented migration is required.
+
+## Workstream 1 — Validation hardening
+
+### Started
+- [x] Require strictly positive cell-division volume thresholds.
+- [x] Require strictly positive substrate half-saturation constants when a substrate is bound.
+- [x] Add a runtime guard for non-finite or non-positive dynamically bridged division thresholds.
+- [x] Add compilation regression tests for zero division thresholds and zero substrate saturation constants.
+
+### Remaining
+- [ ] Audit all mechanism parameters for strict versus non-strict positivity requirements.
+- [ ] Validate bridge outputs against target parameter domains at runtime, with actionable diagnostics.
+- [ ] Detect non-finite initial states, bridge outputs, fluxes, derivatives, and solver results.
+- [ ] Validate positive cell volumes and positive environment volumes throughout execution.
+- [ ] Ensure invalid configurations fail before execution wherever possible.
+
+## Workstream 2 — Numerical stability
+
+- [ ] Add extreme-concentration and extreme-rate tests.
+- [ ] Test near-zero substrate behavior and non-negative state handling.
+- [ ] Test extreme Hill coefficients and regulator concentrations.
+- [ ] Add stiff-system reference cases.
+- [ ] Compare suitable ODE methods (LSODA, BDF, Radau, and explicit methods where appropriate).
+- [ ] Measure convergence as tolerances are tightened.
+- [ ] Establish and document numerical operating limits and failure behavior.
+
+## Workstream 3 — Scientific reference benchmarks
+
+- [ ] Add analytic steady-state and transient benchmarks for gene activation and repression.
+- [ ] Add analytic Michaelis–Menten and mass-action trajectory benchmarks.
+- [ ] Extend passive-transport equilibration and conservation benchmarks.
+- [ ] Add deterministic-versus-stochastic ensemble comparisons for systems with known moment equations.
+- [ ] Add cross-representation checks where the deterministic model is the appropriate ensemble limit.
+- [ ] Document benchmark equations, assumptions, tolerances, and expected statistical bounds.
+
+## Workstream 4 — Stochastic experimental validation
+
+- [ ] Add replicated toxin-response comparisons across control, induction-off, and knockout conditions.
+- [ ] Report means, standard deviations, confidence intervals, and paired treatment differences.
+- [ ] Use common random numbers where appropriate and document when pairing is not valid.
+- [ ] Test sensitivity estimates over multiple finite-difference step sizes.
+- [ ] Evaluate delta-method standard-error calibration across replicate counts and covariance structures.
+- [ ] Distinguish sampling uncertainty from finite-difference bias and solver error.
+
+## Workstream 5 — Reproducibility and regression
+
+- [ ] Verify checkpoint/resume equivalence.
+- [ ] Verify deterministic replay and result hashes.
+- [ ] Test compatibility with saved projects and historical result records.
+- [ ] Run the complete test suite, Ruff checks/format checks, and strict mypy.
+- [ ] Ensure CI reports and retains the complete verification results.
+
+## Acceptance criteria
+
+Sprint 5 is complete when:
+- Invalid static parameter values are rejected during compilation.
+- Dynamic bridge values are checked before they can cause undefined or invalid calculations.
+- Non-finite numerical states are detected and reported with useful context.
+- Scientific reference tests cover core regulation, transport, kinetics, and stochastic population behavior.
+- Numerical convergence and solver operating limits are documented.
+- Stochastic comparisons report uncertainty rather than relying on a single seed.
+- Existing reproducibility and compatibility guarantees remain intact.
+- Full tests, lint, formatting, and strict type checks pass.
+
+## Explicitly out of scope
+
+- SBML import/export (Sprint 6).
+- Agent-engine performance redesign (Sprint 7).
+- Two-parameter sweep UI and caching (Sprint 8).
+- Hybrid fidelity switching (Sprint 9).
+- Spatial biology.
+
+## Progress log
+
+### Initial implementation
+- Added strict-positive validation for cell division volume thresholds.
+- Added strict-positive validation for substrate saturation constants when substrate is bound.
+- Added a runtime guard for invalid dynamically bridged division thresholds.
+- Added regression tests for zero division threshold and zero substrate saturation constant.
+
