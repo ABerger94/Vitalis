@@ -44,7 +44,7 @@
 
 - [ ] Add analytic steady-state and transient benchmarks for gene activation and repression.
 - [x] Add an analytic Michaelis–Menten uptake/depletion trajectory benchmark.\n- [ ] Add analytic mass-action trajectory benchmarks.
-- [ ] Extend passive-transport equilibration and conservation benchmarks.
+- [x] Add an analytic passive-transport equilibration benchmark.
 - [ ] Add deterministic-versus-stochastic ensemble comparisons for systems with known moment equations.
 - [ ] Add cross-representation checks where the deterministic model is the appropriate ensemble limit.
 - [ ] Document benchmark equations, assumptions, tolerances, and expected statistical bounds.
@@ -96,4 +96,4 @@ Sprint 5 is complete when:
 - Added runtime checks for finite bridge outputs, non-negative target parameters, and declared lower/upper bounds, with regression coverage for negative, NaN, and infinite bridge results.
 - Added runtime checks for non-finite states, reaction fluxes, derivatives, and solver output arrays; negative death-hazard derivatives; and non-positive cell/environment volumes. Final-state validation now includes integrated hazard arrays.
 
-\n### Scientific reference benchmark\n- Added a fixed-volume, well-mixed population benchmark for saturable membrane uptake. The observed external substrate trajectory is checked against the integrated Michaelis–Menten depletion identity, rather than against another numerical solver.\n
+\n### Scientific reference benchmark\n- Added a fixed-volume, well-mixed population benchmark for saturable membrane uptake. The observed external substrate trajectory is checked against the integrated Michaelis–Menten depletion identity, rather than against another numerical solver.\n\n- Added a two-compartment passive-transport reference case with a closed-form exponential relaxation and volume-weighted equilibrium.\n
