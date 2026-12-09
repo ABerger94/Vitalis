@@ -23,6 +23,7 @@ from vitalis.biology.cellular.examples import (
     population_scaffold,
     species,
 )
+from vitalis.domain.entities import BiologicalEntity, EntityType
 from vitalis.domain.mechanisms import default_registry
 from vitalis.domain.model import ModelDefinition, PortBinding
 from vitalis.domain.representation import Representation
@@ -623,3 +624,52 @@ def test_hill_gene_regulation_matches_analytic_transient_trajectory(mode: str) -
     np.testing.assert_allclose(
         result.series("Regulator (mean)"), regulator_t, rtol=1e-6, atol=1e-9
     )
+
+
+
+def test_first_order_stochastic_decay_matches_binomial_ensemble() -> None:
+    """Gillespie A -> ∅ matches the exact binomial survivor distribution.
+
+    Each of N0 molecules independently survives to t with probability exp(-k*t),
+    so the final count is Binomial(N0, exp(-k*t)). Replicate trajectories test both
+    the ensemble mean and variance rather than one seed's realization.
+    """
+    n0, rate, t_end, replicates = 500, 0.6, 2.0, 100
+    model = ModelDefinition("stochastic first-order decay")
+    substrate = model.graph.add_entity(
+        BiologicalEntity(entity_type=EntityType.METABOLITE, name="A")
+    )
+    model.add_binding(mass_action("A degradation", [(substrate, 1)], [], Q(rate, "1/h")))
+    model.set_initial(substrate.id, Q(n0, "cells"))
+
+    compiled = compile_for(model, default_registry(), Representation.COUNT)
+    config = SolverConfiguration(
+        kind=SolverKind.STOCHASTIC_SSA,
+        t_end=t_end,
+        observation_interval=0.2,
+        time_unit="h",
+    )
+
+    survivors = np.array(
+        [
+            create_simulation(compiled, config, seed=seed).run().final("A")
+            for seed in range(replicates)
+        ],
+        dtype=float,
+    )
+    p = math.exp(-rate * t_end)
+    expected_mean = n0 * p
+    expected_variance = n0 * p * (1.0 - p)
+    mean_se = math.sqrt(expected_variance / replicates)
+
+    assert np.all((0 <= survivors) & (survivors <= n0))
+    assert abs(float(survivors.mean()) - expected_mean) < 5.0 * mean_se
+    # The sample variance of a binomial ensemble is noisy; this deliberately broad
+    # tolerance is a guard against a materially mis-scaled propensity, not a precision fit.
+    assert abs(float(survivors.var(ddof=1)) - expected_variance) < 0.55 * expected_variance
+
+    replay_a = create_simulation(compiled, config, seed=2026).run()
+    replay_b = create_simulation(compiled, config, seed=2026).run()
+    other_seed = create_simulation(compiled, config, seed=2027).run()
+    assert replay_a.data_hash() == replay_b.data_hash()
+    assert replay_a.data_hash() != other_seed.data_hash()
