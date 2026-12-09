@@ -44,3 +44,11 @@ identifiers are in [references.md](references.md). No evidence assessment yet.
   Two target candidates found (Friedel 1989, abstract). The owner can unblock this by
   supplying the full texts. Engine, mechanism and test work in A2 proceeds with
   parameters marked as assumptions.
+- **R2 full text supplied by the owner** (not committed: copyright). Extracted per-phase
+  duration statistics for three subjects; healthy calibration set = subject 1. D2
+  decided: log-normal durations as age-dependent hazards (Erlang cannot represent
+  CV ≥ 1 with a non-zero mode). Recorded before any fitting: subject 1's renewal
+  telogen fraction (≈ 7.5–9.6 %) disagrees with Friedel's 17.8 ± 2.8 %, and its mean
+  anagen (16.9 months) is far below the textbook 3 years.
+- Remaining data blockers: more healthy subjects (Courtois full texts), catagen
+  duration, human telogen-effluvium time course, independent held-out targets (≥ 5).

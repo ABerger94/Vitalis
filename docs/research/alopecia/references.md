@@ -49,3 +49,10 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
   only if a component cites it.
 - **R6:** PubMed indexes it as a review; it is a staging guide for mouse follicles, useful
   for classification, not for human parameter values.
+- **R2, evidence notes (full text read 2026-12-09, owner-supplied PDF):** primary
+  human-scalp phototrichogram data (Courtois cohort; 10 men, about 100 follicles each,
+  monthly for 144 months), reported as per-phase duration means and spreads for three
+  subjects, with catagen merged into telogen. Funded by L'Oréal, whose researchers are
+  co-authors. Suitable for calibrating phase durations; its phase-fraction curves come
+  from the same follicles and are not independent validation. Details and caveats in
+  [follicle-cycle-spec.md](follicle-cycle-spec.md) §3.1.

@@ -16,7 +16,7 @@ Cycle: anagen → catagen → telogen → (shedding event) → latency → anage
 
 **Evidence.**
 
-- R2 (Halloy et al. 2000, abstract only): the human scalp cycle "successively goes
+- R2 (Halloy et al. 2000, full text): the human scalp cycle "successively goes
   through the anagen, catagen, telogen, and latency phases", latency being the
   "absence before a new anagen phase is initiated"; the authors' automaton uses
   anagen, telogen and latency states, fitted to 14 years of phototrichogram data from
@@ -43,14 +43,25 @@ Cycle: anagen → catagen → telogen → (shedding event) → latency → anage
 measurable, mechanistically distinct duration in human scalp that matters for an
 observable we report.
 
-## D2 — Phase-duration distributions (open)
+## D2 — Phase-duration distributions (decided 2026-12-09)
 
-Requires the per-phase duration distributions (mean and spread) from primary human
-data. R2 states its transition times are drawn from distributions "characterized by a
-mean and a variance" but the values and distribution family are in the full text, which
-is not available here (see the A2 blocker in [buildout-log.md](buildout-log.md)). Until
-then, the A2 engine supports both age-dependent hazards and Erlang stages, and model
-parameters stay flagged as assumptions. Convenience is not a reason to choose either.
+**Decision.** Each phase's duration is log-normal, moment-matched to the measured mean
+and standard deviation (in months), and executed as an age-dependent hazard
+λ(a) = f(a) / S(a) on the phase age a. Erlang stages are not used for these phases.
+
+**Evidence.** R2 (full text) fitted exactly this family to the Courtois data per phase
+and per subject, and it reproduces the measured histograms and the fluctuating phase
+fractions. The data show a mode at 1–2 months and a long tail for anagen and latency;
+an Erlang distribution with CV ≈ 1 or above degenerates to the exponential (k = 1),
+which cannot have that mode, so Erlang stages cannot represent these spreads.
+
+**Known shortfall.** R2 reports that the log-normal under-weights 1–2 month durations.
+The A2 distribution tests therefore compare simulated and measured histograms at
+monthly resolution and report the discrepancy instead of hiding it.
+
+**Would change if:** the full Courtois data (or another cohort) show a family that fits
+the short durations better, or an expert reviewer objects to the moment-matching
+interpretation of R2's μ and σ (see follicle-cycle-spec §3.1).
 
 ## D3 — Overlapping interventions (decided 2026-12-09, default adopted)
 
