@@ -15,6 +15,7 @@ import pytest
 from vitalis.biology.molecular.examples import build_birth_death_model
 from vitalis.discovery.sensitivity import local_sensitivity, ratio_sensitivity
 from vitalis.domain.representation import Representation
+from vitalis.domain.units import Q
 from vitalis.simulation.solvers import SolverConfiguration, SolverKind
 
 pytestmark = pytest.mark.scientific
@@ -108,8 +109,8 @@ def test_deterministic_sensitivity_finite_difference_bias_converges_quadraticall
     """
     k, t_end = 0.3, 10.0
     model = reaction_model(
-        {"A": __import__("vitalis.domain.units", fromlist=["Q"]).Q(50.0, "uM")},
-        [("decay", [("A", 1)], [], __import__("vitalis.domain.units", fromlist=["Q"]).Q(k, "1/s"))],
+        {"A": Q(50.0, "uM")},
+        [("decay", [("A", 1)], [], Q(k, "1/s"))],
     )
     cfg = SolverConfiguration(kind=SolverKind.ODE, t_end=t_end, observation_interval=0.5)
     steps = (0.2, 0.1, 0.05, 0.025)
@@ -130,7 +131,7 @@ def test_deterministic_sensitivity_finite_difference_bias_converges_quadraticall
         assert entry.normalized_se is None
         errors.append(abs(entry.normalized - (-k * t_end)))
 
-    assert all(larger > smaller for larger, smaller in zip(errors, errors[1:], strict=True))
+    assert all(larger > smaller for larger, smaller in zip(errors, errors[1:]))
     assert errors[0] / errors[1] == pytest.approx(4.0, rel=0.03)
     assert errors[1] / errors[2] == pytest.approx(4.0, rel=0.03)
     assert errors[2] / errors[3] == pytest.approx(4.0, rel=0.04)
