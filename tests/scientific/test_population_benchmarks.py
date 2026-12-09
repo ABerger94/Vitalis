@@ -18,8 +18,8 @@ from vitalis.biology.cellular.examples import (
     UPTAKE,
     build_resource_limited_population,
     cellular,
-    mass_action,
     hill_synthesis,
+    mass_action,
     population_scaffold,
     species,
 )
@@ -557,9 +557,9 @@ def test_first_order_mass_action_decay_matches_analytic_solution() -> None:
 
     result = run(model, t_end=5.0, interval=0.1)
     expected = initial * np.exp(-rate * result.times)
-    np.testing.assert_allclose(result.series("A"), expected, rtol=1e-6, atol=1e-10)
-    assert np.all(result.series("A") > 0)
-    assert np.all(np.diff(result.series("A")) < 0)
+    np.testing.assert_allclose(result.series("A (mean)"), expected, rtol=1e-6, atol=1e-10)
+    assert np.all(result.series("A (mean)") > 0)
+    assert np.all(np.diff(result.series("A (mean)")) < 0)
 
 
 def test_second_order_mass_action_decay_matches_analytic_solution() -> None:
@@ -574,9 +574,9 @@ def test_second_order_mass_action_decay_matches_analytic_solution() -> None:
 
     result = run(model, t_end=5.0, interval=0.1)
     expected = initial / (1.0 + 2.0 * rate * initial * result.times)
-    np.testing.assert_allclose(result.series("A"), expected, rtol=1e-6, atol=1e-10)
-    assert np.all(result.series("A") > 0)
-    assert np.all(np.diff(result.series("A")) < 0)
+    np.testing.assert_allclose(result.series("A (mean)"), expected, rtol=1e-6, atol=1e-10)
+    assert np.all(result.series("A (mean)") > 0)
+    assert np.all(np.diff(result.series("A (mean)")) < 0)
 
 
 @pytest.mark.parametrize(
@@ -612,4 +612,4 @@ def test_hill_gene_regulation_matches_constant_regulator_analytic_trajectory(
 
     result = run(model, t_end=4.0, interval=0.1)
     expected = 0.1 + expected_rate * result.times
-    np.testing.assert_allclose(result.series("Product"), expected, rtol=1e-6, atol=1e-9)
+    np.testing.assert_allclose(result.series("Product (mean)"), expected, rtol=1e-6, atol=1e-9)
