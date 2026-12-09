@@ -359,3 +359,31 @@ def test_zero_substrate_saturation_constant_is_rejected_during_compilation() -> 
             Representation.CELL_POPULATION,
             parameter_overrides={"growth.ks": Q(0, "mM")},
         )
+
+
+@pytest.mark.parametrize(
+    ("invalid_value", "message"),
+    [
+        (-1.0, "negative value"),
+        (float("nan"), "non-finite"),
+        (float("inf"), "non-finite"),
+    ],
+)
+def test_dynamic_bridge_outputs_must_respect_target_parameter_domain(
+    invalid_value: float, message: str
+) -> None:
+    """A bridge that is valid at t=0 must not bypass target bounds later in a run."""
+    model = build_resource_limited_population()
+    compiled = compile_for(model, default_registry(), Representation.CELL_POPULATION)
+    simulation = create_simulation(
+        compiled,
+        SolverConfiguration(
+            kind=SolverKind.AGENT_BASED, t_end=1, observation_interval=0.1, time_unit="h"
+        ),
+        seed=1,
+    )
+    bridge = next(b for b in compiled.bridges if b.target_parameter == "mu_max")
+    bridge.mapping = lambda x: np.full(np.asarray(x).shape, invalid_value)  # type: ignore[assignment]
+    growth = next(rule for rule in compiled.rules if rule.setup.binding_ref == "growth")
+    with pytest.raises(ValueError, match=message):
+        simulation._params(growth, compiled.x0.reshape(1, -1), compiled.env0)
