@@ -532,7 +532,7 @@ def test_passive_transport_matches_analytic_compartment_equilibration() -> None:
     model.set_initial(external.id, Q(external_0, "mM"))
     model.set_initial(internal.id, Q(internal_0, "mM"))
 
-    result = run(model, t_end=3.0, interval=0.1)
+    result = run(model, t_end=6.0, interval=0.1)
     env_volume_fl = 50_000.0
     alpha = n_cells * cell_volume / env_volume_fl
     equilibrium = (external_0 + alpha * internal_0) / (1.0 + alpha)
