@@ -36,7 +36,7 @@ from vitalis.domain.bridges import (
 from vitalis.domain.entities import MOLECULAR_SPECIES_TYPES, BiologicalEntity, EntityType
 from vitalis.domain.evidence import EVIDENCE_BACKED_STATUSES, EvidenceStatus
 from vitalis.domain.mechanisms.base import BoundPort, Mechanism, MechanismSetup
-from vitalis.domain.mechanisms.contract import ExecutionType
+from vitalis.domain.mechanisms.contract import ExecutionType, ParameterDefinition
 from vitalis.domain.mechanisms.library.cellular import (
     CELL,
     ENVIRONMENT,
@@ -82,6 +82,9 @@ class CompiledBridge:
     index: int
     mapping: CompiledMapping
     output_unit: str
+    target_definition: ParameterDefinition
+    lower_bound_si: float | None
+    upper_bound_si: float | None
 
 
 @dataclass
@@ -408,6 +411,7 @@ def compile_population_model(
         initial_source = initial[skey].value
         placeholder = bridge_output_quantity(br, initial_source)
         bridged[(binding.id, br.target_parameter)] = placeholder
+        unit_factor = parse_unit(pdef.unit).factor if pdef.unit is not None else 1.0
         compiled_bridges.append(
             CompiledBridge(
                 br,

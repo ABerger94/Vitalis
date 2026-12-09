@@ -24,6 +24,7 @@ from vitalis.domain.mechanisms import default_registry
 from vitalis.domain.model import ModelDefinition, PortBinding
 from vitalis.domain.representation import Representation
 from vitalis.domain.units import Q
+from vitalis.domain.validation import ModelValidationError
 from vitalis.simulation.factory import compile_for, create_simulation
 from vitalis.simulation.lifecycle import SimulationStatus
 from vitalis.simulation.results import SimulationResult
@@ -340,3 +341,60 @@ def test_snapshots_of_an_extinct_population_are_empty() -> None:
     assert agents.nearest_snapshot_time(10.0) == 10.0
     assert agents.cells_at(10.0)["cell_id"].size == 0
     assert agents.cells_at(0.0)["cell_id"].size == 20
+
+
+
+def test_zero_division_threshold_is_rejected_during_compilation() -> None:
+    model = growth_model(5, 50.0, 0.3, threshold=0.0)
+    with pytest.raises(ModelValidationError, match="volume_threshold.*strictly positive"):
+        compile_for(model, default_registry(), Representation.CELL_POPULATION)
+
+
+def test_zero_substrate_saturation_constant_is_rejected_during_compilation() -> None:
+    model = uptake_model()
+    with pytest.raises(ModelValidationError, match="ks.*strictly positive"):
+        compile_for(
+            model,
+            default_registry(),
+            Representation.CELL_POPULATION,
+            parameter_overrides={"growth.ks": Q(0, "mM")},
+        )
+
+
+@pytest.mark.parametrize(
+    ("invalid_value", "message"),
+    [
+        (-1.0, "negative value"),
+        (float("nan"), "non-finite"),
+        (float("inf"), "non-finite"),
+    ],
+)
+def test_dynamic_bridge_outputs_must_respect_target_parameter_domain(
+    invalid_value: float, message: str
+) -> None:
+    """A bridge that is valid at t=0 must not bypass target bounds later in a run."""
+    model = build_resource_limited_population()
+    compiled = compile_for(model, default_registry(), Representation.CELL_POPULATION)
+    simulation = create_simulation(
+        compiled,
+        SolverConfiguration(
+            kind=SolverKind.AGENT_BASED, t_end=1, observation_interval=0.1, time_unit="h"
+        ),
+        seed=1,
+    )
+    bridge = next(b for b in compiled.bridges if b.target_parameter == "mu_max")
+    bridge.mapping = lambda x: np.full(np.asarray(x).shape, invalid_value)  # type: ignore[assignment]
+    growth = next(rule for rule in compiled.rules if rule.setup.binding_ref == "growth")
+    with pytest.raises(ValueError, match=message):
+        simulation._params(growth, compiled.x0.reshape(1, -1), compiled.env0)
+
+
+def test_zero_uptake_saturation_constant_is_rejected_during_compilation() -> None:
+    model = uptake_model()
+    with pytest.raises(ModelValidationError, match="km.*strictly positive"):
+        compile_for(
+            model,
+            default_registry(),
+            Representation.CELL_POPULATION,
+            parameter_overrides={"uptake.km": Q(0, "mM")},
+        )

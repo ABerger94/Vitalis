@@ -273,7 +273,17 @@ class PopulationSimulation:
         values: dict[str, np.ndarray | float] = dict(mech.params)
         for b in bridges:
             x = X[:, b.index] if b.location == CELL else np.full(X.shape[0], env[b.index])
-            values[b.target_parameter] = b.mapping(x)
+            mapped = np.asarray(b.mapping(x), dtype=float)
+            label = f"bridge '{b.bridge.label}' -> {b.target_parameter}"
+            if not np.all(np.isfinite(mapped)):
+                raise ValueError(f"{label} produced a non-finite parameter value")
+            if b.target_definition.non_negative and np.any(mapped < 0):
+                raise ValueError(f"{label} produced a negative value for a non-negative parameter")
+            if b.lower_bound_si is not None and np.any(mapped < b.lower_bound_si):
+                raise ValueError(f"{label} fell below its declared lower bound")
+            if b.upper_bound_si is not None and np.any(mapped > b.upper_bound_si):
+                raise ValueError(f"{label} exceeded its declared upper bound")
+            values[b.target_parameter] = mapped
         return values
 
     def _batched_fluxes(self, kernel: Any, mechanisms: Sequence[Any], X: np.ndarray) -> np.ndarray:
@@ -336,6 +346,11 @@ class PopulationSimulation:
                 np.asarray(self._params(m.division, X, env)["volume_threshold"], dtype=float),
                 (X.shape[0],),
             )
+            if not np.all(np.isfinite(threshold)) or np.any(threshold <= 0):
+                raise ValueError(
+                    "division volume_threshold must remain finite and strictly positive "
+                    "for every cell, including dynamically bridged values"
+                )
             div = -m.division.trigger(ctx, self._params(m.division, X, env)) / threshold
         else:
             div = np.full(X.shape[0], np.inf)
