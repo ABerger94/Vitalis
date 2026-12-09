@@ -57,6 +57,7 @@ from vitalis.simulation.compiler import (
     _apply_overrides,
     _check_binding_structure,
     _key,
+    reject_distributions,
 )
 from vitalis.simulation.kernels import FluxKernel
 
@@ -167,6 +168,7 @@ def compile_population_model(
     report = validate_graph(model.graph)
     plain_overrides, bridge_overrides = _split_bridge_overrides(model, parameter_overrides or {})
     params, initial = _apply_overrides(model, plain_overrides, initial_overrides or {}, report)
+    reject_distributions(initial, report)
     structural_ok = all(
         [_check_binding_structure(model, b, registry, report) for b in model.bindings.values()]
     )

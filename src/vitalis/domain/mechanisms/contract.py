@@ -51,6 +51,9 @@ class ExecutionType(StrEnum):
     #: Moves an individual unit from one named state to another as a discrete event
     #: (unit-population representation).
     STATE_TRANSITION = "state_transition"
+    #: Computes new values of a unit's variables from its variables and the shared
+    #: environment whenever the unit takes a given state transition (unit population).
+    TRANSITION_RULE = "transition_rule"
 
 
 class PortRole(StrEnum):

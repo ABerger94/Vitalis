@@ -35,6 +35,11 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
 | R12 | Monari P, Gualdi G, Bettoni G, et al. *Post-SARS-CoV-2 Acute Telogen Effluvium: An Expected Complication.* J Clin Med 2022;11(5):1234. | Primary (human, prospective single-centre cohort) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.3390/jcm11051234 · PMID 35268325 · PMCID PMC8911426 |
 | R13 | Kazan D, Özkoca D, Dizen Namdar N. *The Difference Between SARS-CoV-2 Associated Telogen Effluvium and Telogen Effluvium Due to Other Causes.* Dermatol Pract Concept 2024;14(3):e2024170. | Primary (human, retrospective case-control) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.5826/dpc.1403a170 · PMID 39122542 · PMCID PMC11314756 |
 | R14 | Friedel J, Will F, Grosshans E. *[Phototrichogram. Adaptation, standardization and applications].* Ann Dermatol Venereol 1989. | Primary (human; methods with normative values) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | PMID 2688520 (abstract only read; truncated) |
+| R15 | Hibberts NA, Howell AE, Randall VA. *Balding hair follicle dermal papilla cells contain higher levels of androgen receptors than those from non-balding scalp.* J Endocrinol 1998;156(1):59–65. | Primary (human cells in culture) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1677/joe.0.1560059 · PMID 9496234 |
+| R16 | Sawaya ME, Price VH. *Different levels of 5alpha-reductase type I and II, aromatase, and androgen receptor in hair follicles of women and men with androgenetic alopecia.* J Invest Dermatol 1997;109(3):296–300. | Primary (human follicles) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1111/1523-1747.ep12335779 · PMID 9284093 |
+| R17 | Inui S, Fukuzato Y, Nakajima T, Yoshikawa K, Itami S. *Androgen-inducible TGF-beta1 from balding dermal papilla cells inhibits epithelial cell growth: a clue to understand paradoxical effects of androgen on human hair growth.* FASEB J 2002;16(14):1967–1969. | Primary (human cells in culture) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1096/fj.02-0043fje · PMID 12397096 |
+| R18 | Kwack MH, Sung YK, Chung EJ, et al. *Dihydrotestosterone-inducible dickkopf 1 from balding dermal papilla cells causes apoptosis in follicular keratinocytes.* J Invest Dermatol 2008;128(2):262–269. | Primary (human cells, cultured follicles, scalp) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1038/sj.jid.5700999 · PMID 17657240 |
+| R19 | Kishimoto J, Burgeson RE, Morgan BA. *Wnt signaling maintains the hair-inducing activity of the dermal papilla.* Genes Dev 2000;14(10):1181–1185. | Primary (mouse) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1101/gad.14.10.1181 · PMID 10817753 · PMCID PMC316619 |
 
 ### Notes from verification
 
@@ -73,3 +78,13 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
   long lags; "complaint" is later than shedding onset.
 - **R14:** the issue/pages and journal details were not returned in full; only the
   abstract (truncated at 250 words) was read.
+- **R15–R19 (2026-12-09, A4):** identifiers and abstracts checked in Europe PMC by the
+  AI assistant. Only abstracts were read. They support the *directions* used by the AGA
+  model (`models/aga.md`). Magnitudes are used in two places only: R15's receptor ratio
+  of 1.5 and R16's female-to-male ratios, both as scenario profiles. R4 and R10 are
+  cited by the same model. R15, R17 and R18 are cell culture and R19 is mouse: each
+  carries a species-transfer annotation on the citing binding. Imperato-McGinley et al.
+  (5-alpha-reductase deficiency) was considered, but its abstract makes no baldness
+  claim, so it was dropped. Whiting 1993 (DOI 10.1016/0190-9622(93)70106-4, PMID
+  8496421) is a candidate held-out target, not yet registered, because no component
+  cites it.

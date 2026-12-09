@@ -62,6 +62,7 @@ from vitalis.domain.mechanisms.library.state_transition import (
     UNIT_ENTITY_TYPES,
     StateTransitionMechanism,
 )
+from vitalis.domain.mechanisms.library.transition_rule import TransitionRuleMechanism
 from vitalis.domain.mechanisms.registry import MechanismRegistry
 from vitalis.domain.model import ModelDefinition
 from vitalis.domain.representation import Representation
@@ -101,6 +102,9 @@ class UnitVariable:
     initial_si: float
     lower_si: float | None = None
     upper_si: float | None = None
+    #: Coefficient of variation of a log-normal spread of starting values (None: all
+    #: units start at ``initial_si``).
+    cv: float | None = None
 
     @property
     def label(self) -> str:
@@ -157,6 +161,21 @@ class CompiledTransition:
     watch: int | None = None  # threshold transitions: index of the watched unit variable
 
 
+@dataclass(frozen=True)
+class CompiledRule:
+    """A transition rule bound to unit / environment variables (decision D7)."""
+
+    binding_id: UUID
+    binding_ref: str
+    mechanism: TransitionRuleMechanism
+    source: int
+    target: int
+    #: (port, shared, index): ``shared`` reads an environment variable, else a unit one.
+    inputs: tuple[tuple[str, bool, int], ...]
+    #: (port, unit-variable index) written by the rule.
+    outputs: tuple[tuple[str, int], ...]
+
+
 @dataclass
 class CompiledUnitPopulation:
     model_id: UUID
@@ -177,6 +196,9 @@ class CompiledUnitPopulation:
     variables: tuple[UnitVariable, ...] = ()
     environment: tuple[EnvironmentVariable, ...] = ()
     bridges: tuple[CompiledUnitBridge, ...] = ()
+    #: Transition rules in an order in which every rule runs after the rules whose
+    #: outputs it reads.
+    rules: tuple[CompiledRule, ...] = ()
 
     @property
     def events(self) -> tuple[str, ...]:
@@ -430,10 +452,21 @@ def compile_unit_model(
             if info is None:
                 continue
             unit_text, factor, value, lo, hi = info
+            cv = None
+            if ic is not None and ic.distribution is not None:
+                if spec.kind is not StateKind.CONTINUOUS or value <= 0:
+                    report.error(
+                        "initial.distribution_target",
+                        f"'{entity.name}:{name}': a log-normal spread needs a continuous "
+                        "variable with a positive initial value",
+                        entity.id,
+                    )
+                    continue
+                cv = ic.distribution.cv
             var_index[_key(entity.id, name)] = len(unit_vars)
             unit_vars.append(
                 UnitVariable(
-                    entity.id, entity.name, name, spec.kind, unit_text, factor, value, lo, hi
+                    entity.id, entity.name, name, spec.kind, unit_text, factor, value, lo, hi, cv
                 )
             )
     # Shared environment variables.
@@ -457,6 +490,14 @@ def compile_unit_model(
             if info is None:
                 continue
             unit_text, factor, value, _lo, _hi = info
+            if ic is not None and ic.distribution is not None:
+                report.error(
+                    "initial.distribution_target",
+                    f"'{entity.name}:{name}' is shared by every unit; it cannot have a "
+                    "per-unit spread",
+                    entity.id,
+                )
+                continue
             env_index[_key(entity.id, name)] = len(env_vars)
             env_vars.append(
                 EnvironmentVariable(
@@ -589,12 +630,38 @@ def compile_unit_model(
 
     # -- transitions -------------------------------------------------------------------------
     transitions: list[CompiledTransition] = []
+    rules: list[CompiledRule] = []
     versions: list[MechanismVersion] = []
     for b in sorted(model.bindings.values(), key=lambda b: (b.ref, str(b.id))):
         if not registry.has(b.mechanism_key, b.mechanism_version):
             continue  # reported by the structure check
         cls = registry.get(b.mechanism_key, b.mechanism_version)
         contract = cls.contract
+        if issubclass(cls, TransitionRuleMechanism):
+            rule = _compile_rule(
+                b,
+                cls,
+                unit,
+                unit_vars,
+                var_index,
+                env_vars,
+                env_index,
+                state_index,
+                params[b.id],
+                report,
+            )
+            if rule is not None:
+                rules.append(rule)
+                versions.append(
+                    MechanismVersion(
+                        binding_id=str(b.id),
+                        binding_ref=b.ref,
+                        key=contract.key,
+                        version=contract.version,
+                        contract_hash=contract.content_hash,
+                    )
+                )
+            continue
         if not issubclass(cls, StateTransitionMechanism):
             report.error(
                 "mechanism.unsupported",
@@ -738,8 +805,27 @@ def compile_unit_model(
                     f"transition out of '{s}', which has {len(exits)}",
                     tr.binding_ref,
                 )
+    ordered_rules = _order_rules(rules, transitions, states, unit_vars, report)
     if initial_state == STATIONARY:
         _check_stationary(transitions, states, unit_vars, report, population.id)
+        spread = {i for i, v in enumerate(unit_vars) if v.cv is not None}
+        for cb in compiled_bridges:
+            if not cb.shared and cb.source in spread:
+                report.error(
+                    "population.stationary_unsupported",
+                    f"bridge '{cb.bridge.label}' reads '{unit_vars[cb.source].label}', whose "
+                    "starting values differ between units; a stationary start assumes "
+                    "identical units. Start from a named state instead",
+                    population.id,
+                )
+        for tr in transitions:
+            if tr.watch in spread:
+                report.error(
+                    "population.stationary_unsupported",
+                    f"threshold exit '{tr.binding_ref}' watches a variable whose starting "
+                    "values differ between units; start from a named state instead",
+                    population.id,
+                )
     if not report.is_valid:
         return report, None
 
@@ -766,8 +852,156 @@ def compile_unit_model(
         variables=tuple(unit_vars),
         environment=tuple(env_vars),
         bridges=tuple(compiled_bridges),
+        rules=tuple(ordered_rules),
     )
     return report, compiled
+
+
+def _compile_rule(
+    b: Any,
+    cls: type[TransitionRuleMechanism],
+    unit: BiologicalEntity,
+    unit_vars: list[UnitVariable],
+    var_index: dict[str, int],
+    env_vars: list[EnvironmentVariable],
+    env_index: dict[str, int],
+    state_index: dict[str, int],
+    parameters: Mapping[str, Quantity],
+    report: ValidationReport,
+) -> CompiledRule | None:
+    from vitalis.domain.mechanisms.contract import PortRole
+
+    contract = cls.contract
+    if b.transition is None:
+        return None  # reported by the structure check
+    ok = True
+    for label, name in (("source", b.transition.source), ("target", b.transition.target)):
+        if name not in state_index:
+            report.error(
+                "transition.unknown_state",
+                f"'{b.ref}': {label} state '{name}' is not a state of '{unit.name}'",
+                b.ref,
+            )
+            ok = False
+    inputs: list[tuple[str, bool, int]] = []
+    outputs: list[tuple[str, int]] = []
+    for port in contract.ports:
+        for pb in b.ports.get(port.name, []):
+            k = _key(pb.entity_id, pb.variable)
+            produced = port.role is PortRole.PRODUCED
+            if k in var_index:
+                var = unit_vars[var_index[k]]
+                unit_text, shared, idx = var.unit, False, var_index[k]
+                if produced and var.kind is not StateKind.CONTINUOUS:
+                    report.error(
+                        "rule.output_kind",
+                        f"'{b.ref}': port '{port.name}' writes '{var.label}', which is not "
+                        "continuous",
+                        b.ref,
+                    )
+                    ok = False
+            elif k in env_index and not produced:
+                unit_text, shared, idx = env_vars[env_index[k]].unit, True, env_index[k]
+            else:
+                where = "a numeric variable of the unit or its compartments" + (
+                    "" if produced else ", or an environment variable"
+                )
+                report.error(
+                    "population.port_location",
+                    f"'{b.ref}': port '{port.name}' must bind {where}",
+                    b.ref,
+                )
+                ok = False
+                continue
+            if not parse_unit(unit_text).is_dimensionless:
+                report.error(
+                    "units.incompatible",
+                    f"'{b.ref}': port '{port.name}' needs a dimensionless (relative) variable, "
+                    f"got '{unit_text}'",
+                    b.ref,
+                )
+                ok = False
+            inputs.append((port.name, shared, idx))
+            if produced:
+                outputs.append((port.name, idx))
+    if not ok:
+        return None
+    setup = MechanismSetup(
+        binding_id=b.id,
+        binding_ref=b.ref,
+        contract=contract,
+        representation=Representation.UNIT_POPULATION,
+        ports={},
+        parameters=dict(parameters),
+    )
+    sub = cls.validate(setup)
+    report.extend(sub)
+    if not sub.is_valid:
+        return None
+    return CompiledRule(
+        binding_id=b.id,
+        binding_ref=b.ref,
+        mechanism=cls(setup),
+        source=state_index[b.transition.source],
+        target=state_index[b.transition.target],
+        inputs=tuple(inputs),
+        outputs=tuple(outputs),
+    )
+
+
+def _order_rules(
+    rules: list[CompiledRule],
+    transitions: list[CompiledTransition],
+    states: tuple[str, ...],
+    unit_vars: list[UnitVariable],
+    report: ValidationReport,
+) -> list[CompiledRule]:
+    """Dependency order per trigger (a rule runs after those whose outputs it reads)."""
+    for r in rules:
+        if not any(t.source == r.source and t.target == r.target for t in transitions):
+            report.error(
+                "rule.no_transition",
+                f"'{r.binding_ref}' acts on '{states[r.source]}' -> '{states[r.target]}', "
+                "but no transition makes that change",
+                r.binding_ref,
+            )
+    ordered: list[CompiledRule] = []
+    for trigger in sorted({(r.source, r.target) for r in rules}):
+        group = [r for r in rules if (r.source, r.target) == trigger]
+        writers: dict[int, CompiledRule] = {}
+        for r in group:
+            for _port, idx in r.outputs:
+                if idx in writers and writers[idx] is not r:
+                    report.error(
+                        "rule.conflict",
+                        f"'{writers[idx].binding_ref}' and '{r.binding_ref}' both write "
+                        f"'{unit_vars[idx].label}' on the same transition",
+                        r.binding_ref,
+                    )
+                writers[idx] = r
+        done: list[CompiledRule] = []
+        pending = list(group)
+        while pending:
+            ready = [
+                r
+                for r in pending
+                if all(
+                    shared or idx not in writers or writers[idx] is r or writers[idx] in done
+                    for _p, shared, idx in r.inputs
+                )
+            ]
+            if not ready:
+                report.error(
+                    "rule.cycle",
+                    "transition rules depend on each other in a cycle: "
+                    + ", ".join(r.binding_ref for r in pending),
+                    pending[0].binding_ref,
+                )
+                break
+            done += ready
+            pending = [r for r in pending if r not in ready]
+        ordered += done
+    return ordered
 
 
 def _compile_updates(
