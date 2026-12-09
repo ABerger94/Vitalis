@@ -626,7 +626,6 @@ def test_hill_gene_regulation_matches_analytic_transient_trajectory(mode: str) -
     )
 
 
-
 def test_first_order_stochastic_decay_matches_binomial_ensemble() -> None:
     """Gillespie A -> ∅ matches the exact binomial survivor distribution.
 
