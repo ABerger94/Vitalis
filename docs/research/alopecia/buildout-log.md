@@ -173,3 +173,4 @@ Deviations from the plan, and why:
   built when A4/A5 first need them (built-on-demand rule).
 - Initial values are the same for every unit; heterogeneity is A4's.
 - Next: A4 (androgenetic alopecia) on this state.
+- Merged to `main` as PR #8 (2026-12-09).
