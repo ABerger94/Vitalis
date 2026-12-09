@@ -11,7 +11,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from vitalis.domain.evidence import EvidenceStatus
+from vitalis.domain.evidence import EvidenceRecord, EvidenceStatus
 from vitalis.domain.identifiers import new_id
 from vitalis.domain.units import Quantity
 
@@ -110,6 +110,58 @@ class ModelDefinition:
             raise ValueError(f"bridge label '{bridge.label}' is already used")
         self.bridges[bridge.id] = bridge
         return bridge
+
+    def cite_evidence(
+        self,
+        target_id: UUID,
+        record: EvidenceRecord,
+        status: EvidenceStatus | None = None,
+    ) -> None:
+        """Attach ``record`` to an entity, mechanism binding or scale bridge.
+
+        The record is added to the graph if it is new. ``status`` (optional) updates the
+        target's evidence status; statuses that assert support or contradiction are only
+        accepted together with evidence, which this call guarantees.
+        """
+        if not self.graph.has_evidence(record.id):
+            self.graph.add_evidence(record)
+        if target_id in self.bindings:
+            b = self.bindings[target_id]
+            if record.id not in b.evidence_ids:
+                b.evidence_ids.append(record.id)
+            if status is not None:
+                b.evidence_status = status
+        elif target_id in self.bridges:
+            br = self.bridges[target_id]
+            ids = br.evidence_ids if record.id in br.evidence_ids else (*br.evidence_ids, record.id)
+            self.bridges[target_id] = br.model_copy(
+                update={
+                    "evidence_ids": tuple(ids),
+                    "validation_status": status or br.validation_status,
+                }
+            )
+        elif self.graph.has_entity(target_id):
+            e = self.graph.get_entity(target_id)
+            changes: dict[str, Any] = {}
+            if record.id not in e.evidence_ids:
+                changes["evidence_ids"] = [*e.evidence_ids, record.id]
+            if status is not None:
+                changes["evidence_status"] = status
+            if changes:
+                self.graph.update_entity(target_id, **changes)
+        else:
+            raise KeyError(f"no entity, binding or bridge with id {target_id}")
+
+    def evidence_citations(self, evidence_id: UUID) -> list[str]:
+        """Human-readable names of everything that cites ``evidence_id``."""
+        out = [f"entity '{e.name}'" for e in self.graph.entities if evidence_id in e.evidence_ids]
+        out += [
+            f"mechanism '{b.ref}'" for b in self.bindings.values() if evidence_id in b.evidence_ids
+        ]
+        out += [
+            f"bridge '{b.label}'" for b in self.bridges.values() if evidence_id in b.evidence_ids
+        ]
+        return out
 
     def set_initial(self, entity_id: UUID, value: Quantity, variable: str = "amount") -> None:
         self.initial_conditions = [

@@ -186,6 +186,82 @@ class MembraneUptake(ContinuousCellRule):
         denv[self.ext] -= float(np.sum(v * ctx.volume)) / ctx.env_volume
 
 
+class PassiveTransport(ContinuousCellRule):
+    contract = MechanismContract(
+        key="vitalis.cellular.passive_transport",
+        version="1.0.0",
+        name="Passive membrane transport",
+        description="A species crosses the membrane down its concentration gradient: "
+        "J = rate * (external - internal) per unit cell volume. Use it for small "
+        "uncharged molecules (signals, drugs, toxins) that diffuse through the membrane.",
+        category=MechanismCategory.TRANSPORT,
+        execution_type=ExecutionType.AGENT_RULE,
+        supported_representations=(Representation.CELL_POPULATION,),
+        ports=(
+            PortDefinition(
+                name="external",
+                role=PortRole.CONSUMED,
+                description="Species in the environment",
+                accepted_entity_types=_SPECIES,
+            ),
+            PortDefinition(
+                name="internal",
+                role=PortRole.PRODUCED,
+                description="The same species inside the cell",
+                accepted_entity_types=_SPECIES,
+            ),
+        ),
+        parameters=(
+            ParameterDefinition(
+                name="rate",
+                unit="1/s",
+                bridgeable=True,
+                description="Permeability x membrane area / cell volume; 1/rate is the "
+                "time constant of equilibration for a single cell in a large medium.",
+            ),
+        ),
+        constraints=(
+            ConstraintDefinition(
+                name="amount_balance",
+                kind="conservation",
+                description="Environment amount lost equals the amount gained by all cells.",
+            ),
+        ),
+        assumptions=(
+            "Fick's law across the membrane; no carrier, no saturation.",
+            "Surface-to-volume ratio is the same for all cells (rate does not depend on size).",
+            "The environment is well mixed: all cells see the same external concentration.",
+        ),
+        limitations=("No electrical potential: suitable for uncharged species.",),
+        implementation="vitalis.domain.mechanisms.library.cellular:PassiveTransport",
+    )
+    port_locations: ClassVar[dict[str, str]] = {"external": ENVIRONMENT, "internal": CELL}
+
+    @classmethod
+    def validate_specific(cls, setup: MechanismSetup) -> ValidationReport:
+        report = ValidationReport()
+        ext, internal = setup.ports["external"][0], setup.ports["internal"][0]
+        if ext.unit.dimensions != internal.unit.dimensions:
+            report.error(
+                "units.mixed_species_dimensions",
+                "external and internal species must use the same concentration "
+                "dimensions (amount balance)",
+                setup.binding_ref,
+            )
+        return report
+
+    def initialize(self) -> None:
+        self.ext = self.index("external")
+        self.int = self.index("internal")
+
+    def rates(self, ctx: CellContext, p: ParamValues, dX: np.ndarray, denv: np.ndarray) -> None:
+        outside = float(ctx.env[self.ext])
+        j = np.asarray(p["rate"]) * (outside - ctx.X[:, self.int])  # per cell volume
+        j = np.broadcast_to(j, ctx.volume.shape)
+        dX[:, self.int] += j
+        denv[self.ext] -= float(np.sum(j * ctx.volume)) / ctx.env_volume
+
+
 class CellGrowth(ContinuousCellRule):
     contract = MechanismContract(
         key="vitalis.cellular.growth",
@@ -419,6 +495,7 @@ class CellDeath(CellEventMechanism):
 
 CELLULAR_MECHANISMS: tuple[type[CellularMechanism], ...] = (
     MembraneUptake,
+    PassiveTransport,
     CellGrowth,
     CellDivision,
     CellDeath,

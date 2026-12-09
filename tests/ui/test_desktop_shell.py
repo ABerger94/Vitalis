@@ -213,3 +213,29 @@ def test_population_model_construct_simulate_discover(population_window, app) ->
     assert "6 h" in d.cell_time_label.text()
     d.inspect_curve("impaired")
     assert "Cells" in w.inspector.browser.toPlainText()
+
+
+def test_construct_cites_evidence_through_the_dialog(population_window, app) -> None:  # type: ignore[no-untyped-def]
+    from vitalis.ui.dialogs import EvidenceDialog
+
+    c = population_window.construct
+    assert c.evidence.rowCount() == 0
+    dlg = EvidenceDialog(c.draft)
+    dlg.target.setCurrentIndex(dlg.target.findText("bridge: ATP -> growth rate"))
+    dlg.title.setText("Growth rate depends on energy charge")
+    dlg.identifier.setText("doi:10.0000/example")
+    dlg.status.setCurrentIndex(dlg.status.findData("partially_supported"))
+    dlg._try_accept()
+    assert dlg.result() == 1, dlg.error.text()
+    target, rec, status = dlg.result_value
+    c.draft.cite_evidence(target, rec, status)
+    c._changed()
+    assert c.evidence.rowCount() == 1
+    assert "bridge 'ATP -> growth rate'" in c.evidence.item(0, 3).text()
+    assert "evidence" in c.diff_view.toPlainText()
+    row = next(
+        r
+        for r in range(c.bridges.rowCount())
+        if c.bridges.item(r, 0).text() == "ATP -> growth rate"
+    )
+    assert c.bridges.item(row, 3).text() == "partially_supported"

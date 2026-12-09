@@ -16,6 +16,7 @@ from uuid import UUID
 import numpy as np
 from scipy.linalg import null_space
 
+from vitalis.domain.evidence import EVIDENCE_BACKED_STATUSES
 from vitalis.domain.mechanisms.base import BoundPort, Mechanism, MechanismSetup
 from vitalis.domain.mechanisms.registry import MechanismRegistry
 from vitalis.domain.model import InitialCondition, MechanismBinding, ModelDefinition
@@ -184,6 +185,12 @@ def _check_binding_structure(
     for ev in binding.evidence_ids:
         if not model.graph.has_evidence(ev):
             report.error("evidence.missing", f"binding cites missing evidence {ev}", ref)
+    if not binding.evidence_ids and binding.evidence_status in EVIDENCE_BACKED_STATUSES:
+        report.warning(
+            "evidence.status_without_evidence",
+            f"binding '{ref}' is marked '{binding.evidence_status.value}' but cites no evidence",
+            ref,
+        )
     if not binding.evidence_ids:
         report.info(
             "mechanism.unsupported_by_evidence",

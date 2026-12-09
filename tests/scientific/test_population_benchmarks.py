@@ -255,3 +255,72 @@ def test_resume_from_checkpoint_is_bitwise() -> None:
     assert resumed.status is SimulationStatus.COMPLETED
     np.testing.assert_array_equal(resumed.values, full.values)
     assert resumed.data_hash() == full.data_hash()
+
+
+def test_competing_death_causes_split_by_hazard() -> None:
+    """Two constant hazards: each death is caused by 'a' with probability ha/(ha+hb)."""
+    model, pop, cell, _ = population_scaffold("competing", environment=None)
+    volume = [PortBinding(entity_id=cell.id, variable="volume")]
+    model.add_binding(cellular("a", DEATH, {"cell": volume}, hazard=Q(0.3, "1/h")))
+    model.add_binding(cellular("b", DEATH, {"cell": volume}, hazard=Q(0.1, "1/h")))
+    model.set_initial(pop.id, Q(1500, "cells"), "count")
+    model.set_initial(cell.id, Q(50, "fL"), "volume")
+    res = run(model, t_end=10, interval=1.0, seed=11)
+    a, b = res.final("Cells.deaths (a)"), res.final("Cells.deaths (b)")
+    total = res.final("Cells.deaths")
+    assert a + b == total
+    assert abs(total - 1500 * (1 - math.exp(-0.4 * 10))) < 4 * math.sqrt(1500 * 0.25)
+    p = 0.75
+    assert abs(a / total - p) < 4 * math.sqrt(p * (1 - p) / total)
+    causes = res.agents.lineage["cause"]  # type: ignore[union-attr]
+    assert int(np.sum(causes == "a")) == a
+
+
+def test_snapshot_stride_keeps_first_and_last_observation() -> None:
+    model = growth_model(5, 50.0, 0.4, threshold=100.0, cv=0.1)
+    full = run(model, t_end=5, interval=0.5)
+    sparse = run(model, t_end=5, interval=0.5, snapshot_every=4)
+    assert sparse.data_hash() != full.data_hash()
+    np.testing.assert_array_equal(sparse.values, full.values)  # dynamics are unchanged
+    kept = np.unique(sparse.agents.snapshots["time"])  # type: ignore[union-attr]
+    np.testing.assert_allclose(kept, [0.0, 2.0, 4.0, 5.0])
+
+
+def test_gene_regulation_protects_population_from_toxin() -> None:
+    """MVP objective: environmental stress -> signalling (toxin entry) -> gene regulation
+    (induced detoxification) -> cell survival -> population outcome."""
+    from vitalis.biology.cellular.examples import build_stress_response_population
+    from vitalis.simulation.events import Intervention
+
+    model = build_stress_response_population()
+    shock = Intervention(time=Q(6, "h"), target="Toxin", operation="add", value=Q(2, "mM"))
+    compiled = compile_for(model, default_registry(), Representation.CELL_POPULATION)
+    knockout = compile_for(
+        model,
+        default_registry(),
+        Representation.CELL_POPULATION,
+        parameter_overrides={"stress response.vmax": Q(0, "mM/h")},
+    )
+    config = SolverConfiguration(
+        kind=SolverKind.AGENT_BASED, t_end=12, observation_interval=1, time_unit="h"
+    )
+    responsive = create_simulation(compiled, config, seed=2, interventions=(shock,)).run()
+    deficient = create_simulation(knockout, config, seed=2, interventions=(shock,)).run()
+    for r in (responsive, deficient):
+        assert r.status is SimulationStatus.COMPLETED, r.validation
+    detox = responsive.series("Detox (mean)")
+    assert detox[-1] > 20 * detox[5]  # induced after the shock at 6 h
+    assert responsive.final("Cells.count") > 3 * deficient.final("Cells.count")
+    assert responsive.final("Cells.deaths (toxicity)") < deficient.final("Cells.deaths (toxicity)")
+    assert responsive.final("Toxin") < deficient.final("Toxin")  # cells clear the medium
+    assert responsive.final("ATP (mean)") < deficient.final("ATP (mean)")  # resistance costs ATP
+
+
+def test_snapshots_of_an_extinct_population_are_empty() -> None:
+    res = run(growth_model(20, 50.0, 0.0, hazard=2.0), t_end=10, interval=1.0, seed=1)
+    assert res.final("Cells.count") == 0
+    agents = res.agents
+    assert agents is not None
+    assert agents.nearest_snapshot_time(10.0) == 10.0
+    assert agents.cells_at(10.0)["cell_id"].size == 0
+    assert agents.cells_at(0.0)["cell_id"].size == 20

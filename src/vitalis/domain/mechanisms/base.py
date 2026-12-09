@@ -139,6 +139,13 @@ class Mechanism(ABC):
     def flux(self, y: np.ndarray) -> float:
         """Deterministic reaction rate in SI concentration / s."""
 
+    def flux_batch(self, X: np.ndarray) -> np.ndarray:
+        """Fluxes for many states at once (rows of ``X``), e.g. one per cell.
+
+        Mechanisms override this with a vectorized version that performs the same IEEE
+        operations as :meth:`flux`, so both give identical values."""
+        return np.array([self.flux(row) for row in X], dtype=float)
+
     def propensity(self, y: np.ndarray) -> float:
         """Stochastic event rate in 1/s for count representations."""
         raise NotImplementedError(f"{self.contract.key} has no stochastic propensity")

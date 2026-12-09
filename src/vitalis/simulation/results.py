@@ -26,6 +26,9 @@ class AgentData:
 
     snapshots: dict[str, np.ndarray]
     lineage: dict[str, np.ndarray]
+    #: Every time a snapshot was taken, including times with no living cells (which
+    #: contribute no rows). None for results saved before this field existed.
+    snapshot_times: np.ndarray | None = None
 
     def update_hash(self, h: Any) -> None:
         for table in (self.snapshots, self.lineage):
@@ -37,15 +40,29 @@ class AgentData:
                     h.update(np.ascontiguousarray(col, dtype=dtype).tobytes())
                 else:
                     h.update("\x1f".join(str(x) for x in col).encode())
+        if self.snapshot_times is not None:
+            h.update(b"snapshot_times")
+            h.update(np.ascontiguousarray(self.snapshot_times, dtype="<f8").tobytes())
+
+    def nearest_snapshot_time(self, time: float) -> float | None:
+        times = (
+            self.snapshot_times
+            if self.snapshot_times is not None
+            else np.unique(self.snapshots["time"])
+        )
+        if times.size == 0:
+            return None
+        return float(times[np.argmin(np.abs(times - time))])
 
     def cells_at(self, time: float) -> dict[str, np.ndarray]:
-        """Snapshot rows at the observation closest to ``time``."""
-        times = self.snapshots["time"]
-        if times.size == 0:
-            return {k: v[:0] for k, v in self.snapshots.items()}
-        unique = np.unique(times)
-        nearest = unique[np.argmin(np.abs(unique - time))]
-        mask = times == nearest
+        """Snapshot rows at the snapshot closest to ``time`` (no rows if no cell was
+        alive then)."""
+        nearest = self.nearest_snapshot_time(time)
+        mask = (
+            self.snapshots["time"] == nearest
+            if nearest is not None
+            else np.zeros(self.snapshots["time"].size, dtype=bool)
+        )
         return {k: v[mask] for k, v in self.snapshots.items()}
 
 

@@ -56,7 +56,10 @@ def result_to_table(result: SimulationResult) -> pa.Table:
         "data_hash": result.data_hash(),
     }
     if result.agents is not None:
-        meta["agents"] = {"snapshots": "cells", "lineage": "lineage"}
+        agents: dict[str, Any] = {"snapshots": "cells", "lineage": "lineage"}
+        if result.agents.snapshot_times is not None:
+            agents["snapshot_times"] = [float(t) for t in result.agents.snapshot_times]
+        meta["agents"] = agents
     table = pa.table(columns)
     return table.replace_schema_metadata({_META_KEY: json.dumps(meta, default=str).encode()})
 
@@ -144,6 +147,11 @@ def read_result(path: Path) -> SimulationResult:
             result.agents = AgentData(
                 snapshots=_table_columns(pq.read_table(companion_path(path, "cells"))),
                 lineage=_table_columns(pq.read_table(companion_path(path, "lineage"))),
+                snapshot_times=(
+                    np.array(meta["agents"]["snapshot_times"], dtype=float)
+                    if "snapshot_times" in meta["agents"]
+                    else None
+                ),
             )
         except (OSError, pa.ArrowInvalid) as exc:
             raise ResultIntegrityError(

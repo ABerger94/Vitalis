@@ -99,7 +99,9 @@ class DiscoverWorkspace(QWidget):
         srow.addWidget(self.sens_button)
         srow.addWidget(self.sens_status, 1)
         sl.addLayout(srow)
-        self.sensitivity = make_table(["Parameter", "Value", "Normalized d ln Y / d ln p", "dY/dp"])
+        self.sensitivity = make_table(
+            ["Parameter", "Value", "Normalized d ln Y / d ln p", "± SE", "dY/dp"]
+        )
         sl.addWidget(self.sensitivity)
         tabs.addTab(sens, "Sensitivity")
 
@@ -239,6 +241,10 @@ class DiscoverWorkspace(QWidget):
             return
         t = float(self._cell_times[min(self.cell_time.value(), len(self._cell_times) - 1)])
         unit = next(iter(runs.values())).result.time_unit
+        first_agents = next(iter(runs.values())).result.agents
+        assert first_agents is not None
+        nearest = first_agents.nearest_snapshot_time(t)
+        t = t if nearest is None else nearest  # runs may keep snapshots for a subset
         self.cell_time_label.setText(f"{t:g} {unit}")
         snapshots = {
             c: o.result.agents.cells_at(t)[variable]  # type: ignore[union-attr]
@@ -411,13 +417,18 @@ class DiscoverWorkspace(QWidget):
         fill_table(
             self.sensitivity,
             [
-                (e.parameter, f"{e.value:g} {e.unit}", f"{e.normalized:+.4f}", f"{e.absolute:+.4g}")
+                (
+                    e.parameter,
+                    f"{e.value:g} {e.unit}",
+                    f"{e.normalized:+.4f}",
+                    "" if e.normalized_se is None else f"{e.normalized_se:.4f}",
+                    f"{e.absolute:+.4g}",
+                )
                 for e in rows
             ],
         )
         self.sens_status.setText(
-            f"{obs}: baseline {rows[0].baseline:.4g} (central differences, "
-            f"h={report.relative_step:g})"
+            f"{obs}: baseline {rows[0].baseline:.4g} ({'; '.join(report.notes)})"
             if rows
             else "no parameters"
         )

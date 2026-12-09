@@ -40,6 +40,7 @@ from vitalis.simulation.compiler import validate_model
 from vitalis.ui.dialogs import (
     BridgeDialog,
     EntityDialog,
+    EvidenceDialog,
     ReactionDialog,
     RelationshipDialog,
     TextDialog,
@@ -86,6 +87,7 @@ class ConstructWorkspace(QWidget):
         self.relationships = make_table(["Source", "Relationship", "Target", "Mechanism"])
         self.bindings = make_table(["Label", "Mechanism", "Ports"])
         self.bridges = make_table(["Bridge", "Source -> target", "Mapping", "Status"])
+        self.evidence = make_table(["Evidence", "Type", "Source", "Cited by"])
         self.parameters = make_table(["Parameter", "Value", "Unit", "Mechanism"], editable=True)
         self.initial = make_table(["Entity", "Variable", "Value", "Unit"], editable=True)
         self.tabs.addTab(
@@ -133,6 +135,15 @@ class ConstructWorkspace(QWidget):
                 "Edit Value or Unit cells.",
             ),
             "Initial state",
+        )
+        self.tabs.addTab(
+            self._with_buttons(
+                self.evidence,
+                [("Cite evidence…", self.cite_evidence)],
+                "Evidence records support or contradict entities, mechanisms and bridges. "
+                "Changes become part of the next saved version and its diff.",
+            ),
+            "Evidence",
         )
         self.diff_view = QPlainTextEdit()
         self.diff_view.setReadOnly(True)
@@ -314,6 +325,18 @@ class ConstructWorkspace(QWidget):
                 QMessageBox.warning(self, "Invalid bridge", str(exc))
             self._changed()
 
+    def cite_evidence(self) -> None:
+        if self.draft is None:
+            return
+        dlg = EvidenceDialog(self.draft, self)
+        if dlg.exec():
+            target, record, status = dlg.result_value
+            try:
+                self.draft.cite_evidence(target, record, status)
+            except Exception as exc:
+                QMessageBox.warning(self, "Could not cite evidence", str(exc))
+            self._changed()
+
     def remove_bridge(self) -> None:
         bridge = selected_payload(self.bridges)
         if self.draft is None or bridge is None:
@@ -377,6 +400,7 @@ class ConstructWorkspace(QWidget):
                 self.relationships,
                 self.bindings,
                 self.bridges,
+                self.evidence,
                 self.parameters,
                 self.initial,
             ):
@@ -440,6 +464,20 @@ class ConstructWorkspace(QWidget):
                 for br in bridges
             ],
             payloads=bridges,
+        )
+        records = sorted(g.evidence, key=lambda r: (r.title or "", str(r.id)))
+        fill_table(
+            self.evidence,
+            [
+                (
+                    r.title or "—",
+                    r.evidence_type.value,
+                    r.source_identifier or r.source_url or "",
+                    "; ".join(d.evidence_citations(r.id)) or "not cited",
+                )
+                for r in records
+            ],
+            payloads=records,
         )
         params = [(b, k, q) for b in bindings for k, q in b.parameters.items()]
         fill_table(

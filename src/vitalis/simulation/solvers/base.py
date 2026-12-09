@@ -64,12 +64,16 @@ class SolverConfiguration(BaseModel):
     #: Largest number of living cells an agent-based run may reach (None: engine default).
     #: Omitted from the saved configuration when unset, so older hashes are unchanged.
     max_agents: int | None = Field(default=None, gt=0)
+    #: Agent-based runs: keep per-cell snapshots every this many observations (the first
+    #: and last are always kept). None keeps every observation. Omitted when unset.
+    snapshot_every: int | None = Field(default=None, gt=0)
 
     @model_serializer(mode="wrap")
     def _omit_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
         data = handler(self)
-        if self.max_agents is None:
-            data.pop("max_agents", None)
+        for name in ("max_agents", "snapshot_every"):
+            if getattr(self, name) is None:
+                data.pop(name, None)
         return data
 
     @model_validator(mode="before")

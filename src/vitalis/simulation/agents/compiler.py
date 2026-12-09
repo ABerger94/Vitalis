@@ -34,7 +34,7 @@ from vitalis.domain.bridges import (
     check_mapping_units,
 )
 from vitalis.domain.entities import MOLECULAR_SPECIES_TYPES, BiologicalEntity, EntityType
-from vitalis.domain.evidence import EvidenceStatus
+from vitalis.domain.evidence import EVIDENCE_BACKED_STATUSES, EvidenceStatus
 from vitalis.domain.mechanisms.base import BoundPort, Mechanism, MechanismSetup
 from vitalis.domain.mechanisms.contract import ExecutionType
 from vitalis.domain.mechanisms.library.cellular import (
@@ -419,6 +419,15 @@ def compile_population_model(
                 placeholder.unit,
             )
         )
+        for ev in br.evidence_ids:
+            if not model.graph.has_evidence(ev):
+                report.error("evidence.missing", f"bridge '{ref}' cites missing evidence {ev}", ref)
+        if not br.evidence_ids and br.validation_status in EVIDENCE_BACKED_STATUSES:
+            report.warning(
+                "evidence.status_without_evidence",
+                f"bridge '{ref}' is marked '{br.validation_status.value}' but cites no evidence",
+                ref,
+            )
         if br.validation_status in (EvidenceStatus.UNVALIDATED, EvidenceStatus.EXPERIMENTAL):
             report.info(
                 "bridge.experimental",

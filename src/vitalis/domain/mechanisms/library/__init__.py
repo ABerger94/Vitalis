@@ -5,14 +5,19 @@ from vitalis.domain.mechanisms.library.cellular import (
     CellDivision,
     CellGrowth,
     MembraneUptake,
+    PassiveTransport,
 )
 from vitalis.domain.mechanisms.library.mass_action import MassActionReaction
 from vitalis.domain.mechanisms.library.michaelis_menten import MichaelisMentenReaction
+from vitalis.domain.mechanisms.library.regulation import HillActivation, HillRepression
 
 BUILTIN_MECHANISMS = (
     MassActionReaction,
     MichaelisMentenReaction,
+    HillActivation,
+    HillRepression,
     MembraneUptake,
+    PassiveTransport,
     CellGrowth,
     CellDivision,
     CellDeath,
@@ -23,7 +28,10 @@ __all__ = [
     "CellDeath",
     "CellDivision",
     "CellGrowth",
+    "HillActivation",
+    "HillRepression",
     "MassActionReaction",
     "MembraneUptake",
     "MichaelisMentenReaction",
+    "PassiveTransport",
 ]

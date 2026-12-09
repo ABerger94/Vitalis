@@ -43,13 +43,17 @@ def _print_result(result) -> None:  # type: ignore[no-untyped-def]
 def cmd_demo(args: argparse.Namespace) -> int:
     from vitalis.application.experiments import ExperimentCondition, ExperimentDefinition, summarize
     from vitalis.application.projects import Project
-    from vitalis.biology.cellular.examples import build_resource_limited_population
+    from vitalis.biology.cellular.examples import (
+        build_resource_limited_population,
+        build_stress_response_population,
+    )
     from vitalis.biology.molecular.examples import (
         build_birth_death_model,
         build_enzyme_kinetics_model,
     )
     from vitalis.domain.representation import Representation
     from vitalis.domain.units import Q
+    from vitalis.simulation.events import Intervention
     from vitalis.simulation.solvers import SolverConfiguration, SolverKind
 
     project = Project.create(args.project, "VITALIS demo")
@@ -128,6 +132,41 @@ def cmd_demo(args: argparse.Namespace) -> int:
             f"- {o.record.condition:<20} peak {count[peak]:.0f} cells at "
             f"{o.result.times[peak]:g} h, {o.result.final('Cells.divisions'):.0f} divisions, "
             f"{o.result.final('Cells.deaths'):.0f} deaths  |{_sparkline(count)}|"
+        )
+
+    stress = build_stress_response_population()
+    project.save_model(stress)
+    shock = Intervention(time=Q(6, "h"), target="Toxin", operation="add", value=Q(2, "mM"))
+    exp4 = ExperimentDefinition.for_model(
+        stress,
+        name="Toxin stress response",
+        hypothesis=(
+            "A toxin pulse induces the protective enzyme; cells that cannot induce it die "
+            "of toxicity, while induced cells survive but pay for detoxification in ATP."
+        ),
+        representation=Representation.CELL_POPULATION,
+        solver=SolverConfiguration(
+            kind=SolverKind.AGENT_BASED, t_end=36, observation_interval=0.5, time_unit="h"
+        ),
+        treatments=(
+            ExperimentCondition(name="toxin at 6 h", interventions=(shock,)),
+            ExperimentCondition(
+                name="toxin, gene knocked out",
+                parameter_overrides={"stress response.vmax": Q(0, "mM/h")},
+                interventions=(shock,),
+            ),
+        ),
+        base_seed=13,
+    )
+    project.save_experiment(exp4)
+    print(f"\nExperiment '{exp4.name}' (agent-based cells, {len(exp4.conditions)} conditions)")
+    for o in project.run_experiment(exp4.id):
+        r = o.result
+        count = r.series("Cells.count")
+        print(
+            f"- {o.record.condition:<24} peak {count.max():.0f} cells, deaths: "
+            f"{r.final('Cells.deaths (toxicity)'):.0f} toxicity, "
+            f"{r.final('Cells.deaths (starvation)'):.0f} starvation  |{_sparkline(count)}|"
         )
 
     ok = True
@@ -283,13 +322,20 @@ def cmd_sensitivity(args: argparse.Namespace) -> int:
     with Project.open(args.project) as project:
         exp = _find_experiment(project, args.experiment)
     report = sensitivity_for_experiment(
-        str(args.project), exp, args.observable, relative_step=args.step
+        str(args.project),
+        exp,
+        args.observable,
+        relative_step=args.step,
+        parameters=args.parameter,
+        replicates=args.replicates,
     )
+    print("; ".join(report.notes))
     for observable in report.observables:
         print(f"\n{observable}  (normalized sensitivity d ln Y / d ln p)")
         for e in report.ranked(observable):
             bar = "#" * min(40, round(abs(e.normalized) * 20)) if np.isfinite(e.normalized) else ""
-            print(f"  {e.parameter:<28} {e.normalized:+9.4f}  {bar}")
+            se = f" ± {e.normalized_se:.4f}" if e.normalized_se is not None else ""
+            print(f"  {e.parameter:<32} {e.normalized:+9.4f}{se:<11}  {bar}")
     return 0
 
 
@@ -375,7 +421,21 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="e.g. final:P, max:ES, auc:S, time_to(0.5):P (repeatable)",
     )
-    se.add_argument("--step", type=float, default=1e-3, help="relative perturbation")
+    se.add_argument(
+        "--step",
+        type=float,
+        default=None,
+        help="relative perturbation (default 0.001, or 0.05 for stochastic models)",
+    )
+    se.add_argument(
+        "-p", "--parameter", action="append", help="limit to these parameters (repeatable)"
+    )
+    se.add_argument(
+        "-r",
+        "--replicates",
+        type=int,
+        help="replicates for stochastic models (default: the experiment's replicates)",
+    )
     se.set_defaults(func=cmd_sensitivity)
 
     g = sub.add_parser("gui", help="open the desktop application")

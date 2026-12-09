@@ -76,6 +76,8 @@ class Population:
     deaths: int = 0
     lineage: dict[int, list[Any]] = field(default_factory=dict)
     # lineage[id] = [parent, generation, birth_time, end_time, fate, cause]
+    #: Cumulative deaths per cause (the death binding's label).
+    deaths_by_cause: dict[str, int] = field(default_factory=dict)
 
     def copy(self) -> Population:
         return Population(
@@ -88,6 +90,7 @@ class Population:
             self.divisions,
             self.deaths,
             {k: list(v) for k, v in self.lineage.items()},
+            dict(self.deaths_by_cause),
         )
 
     @property
@@ -113,6 +116,7 @@ class Population:
             ),
             "lineage_fate": [self.lineage[i][4] for i in ids],
             "lineage_cause": [self.lineage[i][5] for i in ids],
+            "deaths_by_cause": dict(self.deaths_by_cause),
         }
 
     @classmethod
@@ -140,6 +144,7 @@ class Population:
             int(d["divisions"]),
             int(d["deaths"]),
             lineage,
+            {str(k): int(v) for k, v in d.get("deaths_by_cause", {}).items()},
         )
 
 
@@ -186,6 +191,8 @@ class PopulationSimulation:
         self._bridges: dict[str, list[Any]] = {}
         for b in m.bridges:
             self._bridges.setdefault(str(b.target_binding_id), []).append(b)
+        causes = [d.setup.binding_ref for d in m.deaths]
+        self._death_causes: list[str] = causes if len(causes) > 1 else []
         self.output_variables = self._output_variables()
 
     @property
@@ -214,6 +221,18 @@ class PopulationSimulation:
                 f"{pop}:deaths", pop, "deaths", f"{m.population_name}.deaths", "cells", 1.0
             ),
         ]
+        # With competing death mechanisms, deaths are also counted per cause.
+        out += [
+            StateVariable(
+                f"{pop}:deaths:{cause}",
+                pop,
+                f"deaths:{cause}",
+                f"{m.population_name}.deaths ({cause})",
+                "cells",
+                1.0,
+            )
+            for cause in self._death_causes
+        ]
         out += [
             StateVariable(
                 f"{v.key}:mean",
@@ -240,6 +259,7 @@ class PopulationSimulation:
                     float(p.divisions),
                     float(p.deaths),
                 ],
+                [float(p.deaths_by_cause.get(c, 0)) for c in self._death_causes],
                 means,
                 p.env,
             ]
@@ -267,7 +287,7 @@ class PopulationSimulation:
                 prod *= conc[:, :, col] ** kernel.stoich[:, col]
             out[:, kernel.ma_rows] = kernel.k * prod
         for i in kernel.other_rows:
-            out[:, i] = [mechanisms[i].flux(row) for row in X]
+            out[:, i] = mechanisms[i].flux_batch(X)
         return out
 
     def _derivatives(
@@ -384,6 +404,7 @@ class PopulationSimulation:
                     cause = m.deaths[0].setup.binding_ref
                 entry[3], entry[4], entry[5] = t_si, "died", cause
                 p.deaths += 1
+                p.deaths_by_cause[cause] = p.deaths_by_cause.get(cause, 0) + 1
             else:
                 assert m.division is not None
                 f = m.division.daughter_fraction(rng)
@@ -711,7 +732,15 @@ class PopulationSimulation:
                     self._observe(
                         obs,
                         Population(
-                            X, pop.ids, H, pop.E, env, pop.next_id, pop.divisions, pop.deaths
+                            X,
+                            pop.ids,
+                            H,
+                            pop.E,
+                            env,
+                            pop.next_id,
+                            pop.divisions,
+                            pop.deaths,
+                            deaths_by_cause=pop.deaths_by_cause,
                         ),
                         tj / tf,
                     )
@@ -733,8 +762,15 @@ class PopulationSimulation:
     def _observe(self, obs: _Observations, p: Population, t_cfg: float) -> None:
         obs.times.append(t_cfg)
         obs.rows.append(self._aggregate(p))
-        order = np.argsort(p.ids)
-        obs.snapshots.append((t_cfg, p.ids[order].copy(), p.X[order].copy()))
+        stride = self.configuration.snapshot_every
+        end = self.configuration.t_end
+        if (
+            stride is None
+            or (len(obs.times) - 1) % stride == 0
+            or abs(t_cfg - end) <= 1e-9 * max(1.0, abs(end))
+        ):
+            order = np.argsort(p.ids)
+            obs.snapshots.append((t_cfg, p.ids[order].copy(), p.X[order].copy()))
 
     def _validate_final(self, p: Population) -> ValidationReport:
         report = ValidationReport()
@@ -867,7 +903,8 @@ class PopulationSimulation:
         snapshots: dict[str, np.ndarray] = {"time": times, "cell_id": ids}
         for i, v in enumerate(m.cell_variables):
             snapshots[v.name] = values[:, i] / v.si_factor
-        return AgentData(snapshots=snapshots, lineage=lineage)
+        snapshot_times = np.array([t for t, _, _ in obs.snapshots], dtype=float)
+        return AgentData(snapshots=snapshots, lineage=lineage, snapshot_times=snapshot_times)
 
     def _lineage_table(self) -> dict[str, np.ndarray]:
         tf = self.configuration.time_factor

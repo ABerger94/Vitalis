@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from vitalis.application.parsing import parse_quantity
 from vitalis.domain.bridges import BridgeAggregation, BridgeMapping, MappingKind, ScaleBridge
 from vitalis.domain.entities import BiologicalEntity, EntityType, Property, StateVariableSpec
+from vitalis.domain.evidence import EvidenceRecord, EvidenceStatus, EvidenceType
 from vitalis.domain.mechanisms.registry import MechanismRegistry
 from vitalis.domain.model import MechanismBinding, ModelDefinition, PortBinding
 from vitalis.domain.relationships import RelationshipType
@@ -342,3 +343,101 @@ class BridgeDialog(_FormDialog):
             aggregation=BridgeAggregation(self.aggregation.currentData()),
             assumptions=(assumption,) if assumption else (),
         )
+
+
+class EvidenceDialog(_FormDialog):
+    """Cite a new or existing evidence record for an entity, mechanism or bridge."""
+
+    def __init__(self, model: ModelDefinition, parent: QWidget | None = None) -> None:
+        super().__init__("Cite evidence", parent)
+        self.model = model
+        self.target = QComboBox()
+        for b in sorted(model.bindings.values(), key=lambda b: b.ref):
+            self.target.addItem(f"mechanism: {b.ref}", b.id)
+        for br in sorted(model.bridges.values(), key=lambda b: b.label):
+            self.target.addItem(f"bridge: {br.label}", br.id)
+        for e in sorted(model.graph.entities, key=lambda e: e.name):
+            self.target.addItem(f"entity: {e.name}", e.id)
+        self.record = QComboBox()
+        self.record.addItem("(new record)", None)
+        for r in model.graph.evidence:
+            self.record.addItem(r.title or r.source_identifier or str(r.id), r.id)
+        self.kind = QComboBox()
+        for t in EvidenceType:
+            self.kind.addItem(t.value, t.value)
+        self.title = QLineEdit()
+        self.authors = QLineEdit()
+        self.authors.setPlaceholderText("comma-separated")
+        self.year = QLineEdit()
+        self.identifier = QLineEdit()
+        self.identifier.setPlaceholderText("DOI, PMID, database accession…")
+        self.url = QLineEdit()
+        self.claim = QLineEdit()
+        self.claim.setPlaceholderText("What this source supports, specifically")
+        self.limitation = QLineEdit()
+        self.status = QComboBox()
+        self.status.addItem("(leave unchanged)", None)
+        for st in EvidenceStatus:
+            self.status.addItem(st.value, st.value)
+        self.new_fields = (
+            self.kind,
+            self.title,
+            self.authors,
+            self.year,
+            self.identifier,
+            self.url,
+            self.claim,
+            self.limitation,
+        )
+        for label, w in (
+            ("Cited by", self.target),
+            ("Record", self.record),
+            ("Type", self.kind),
+            ("Title", self.title),
+            ("Authors", self.authors),
+            ("Year", self.year),
+            ("Identifier", self.identifier),
+            ("URL", self.url),
+            ("Supported claim", self.claim),
+            ("Limitation", self.limitation),
+            ("New status", self.status),
+        ):
+            self.form.addRow(label, w)
+        self.form.addRow(
+            QLabel(
+                "<small>Status describes the support for this component, not absolute truth. "
+                "'supported', 'partially_supported' and 'contradicted' require evidence.</small>"
+            )
+        )
+        self.record.currentIndexChanged.connect(self._record_changed)
+        self.finish_layout()
+
+    def _record_changed(self) -> None:
+        new = self.record.currentData() is None
+        for w in self.new_fields:
+            w.setEnabled(new)
+
+    def build(self) -> tuple[Any, EvidenceRecord, EvidenceStatus | None]:
+        if self.target.currentData() is None:
+            raise ValueError("the model has nothing to cite evidence for yet")
+        existing = self.record.currentData()
+        if existing is not None:
+            record = self.model.graph.get_evidence(existing)
+        else:
+            if not (self.title.text().strip() or self.identifier.text().strip()):
+                raise ValueError("a new record needs a title or an identifier")
+            year = self.year.text().strip()
+            record = EvidenceRecord(
+                evidence_type=EvidenceType(self.kind.currentData()),
+                title=self.title.text().strip() or None,
+                authors=[a.strip() for a in self.authors.text().split(",") if a.strip()],
+                publication_year=int(year) if year else None,
+                source_identifier=self.identifier.text().strip() or None,
+                source_url=self.url.text().strip() or None,
+                supported_claims=[self.claim.text().strip()] if self.claim.text().strip() else [],
+                limitations=[self.limitation.text().strip()]
+                if self.limitation.text().strip()
+                else [],
+            )
+        status = self.status.currentData()
+        return self.target.currentData(), record, EvidenceStatus(status) if status else None

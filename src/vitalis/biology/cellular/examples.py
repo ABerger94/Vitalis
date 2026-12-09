@@ -18,6 +18,9 @@ UPTAKE = ("vitalis.cellular.uptake", "1.0.0")
 GROWTH = ("vitalis.cellular.growth", "1.0.0")
 DIVISION = ("vitalis.cellular.division", "1.0.0")
 DEATH = ("vitalis.cellular.death", "1.0.0")
+PASSIVE = ("vitalis.cellular.passive_transport", "1.0.0")
+HILL_ACTIVATION = ("vitalis.regulation.hill_activation", "1.0.0")
+HILL_REPRESSION = ("vitalis.regulation.hill_repression", "1.0.0")
 
 
 def population_scaffold(
@@ -91,6 +94,31 @@ def mass_action(
             "products": [PortBinding(entity_id=e.id, stoichiometry=s) for e, s in products],
         },
         parameters={"k": k},
+    )
+
+
+def hill_synthesis(
+    label: str,
+    mode: str,
+    *,
+    product: BiologicalEntity,
+    regulator: BiologicalEntity,
+    basal: Quantity,
+    vmax: Quantity,
+    K: Quantity,
+    n: Quantity,
+) -> MechanismBinding:
+    """Gene expression regulated by ``regulator`` (``mode``: activation or repression)."""
+    key = {"activation": HILL_ACTIVATION, "repression": HILL_REPRESSION}[mode]
+    return MechanismBinding(
+        label=label,
+        mechanism_key=key[0],
+        mechanism_version=key[1],
+        ports={
+            "product": [PortBinding(entity_id=product.id)],
+            "regulator": [PortBinding(entity_id=regulator.id)],
+        },
+        parameters={"basal": basal, "vmax": vmax, "K": K, "n": n},
     )
 
 
@@ -219,4 +247,100 @@ def build_resource_limited_population() -> ModelDefinition:
     model.set_initial(glc_out.id, Q(2, "mM"))
     model.set_initial(glc_in.id, Q(0.5, "mM"))
     model.set_initial(atp.id, Q(1.5, "mM"))
+    return model
+
+
+def build_stress_response_population() -> ModelDefinition:
+    """The resource-limited population, challenged by a toxin it can learn to resist.
+
+    Signalling and gene regulation: a toxin added to the medium diffuses into cells;
+    intracellular toxin induces a protective enzyme (Hill activation, a simplified stress
+    response). The enzyme destroys toxin and spends ATP doing so, so resistance competes
+    with growth for energy.
+
+    Cell fate: a second death mechanism, "toxicity", whose hazard is bridged from the
+    intracellular toxin, competes with starvation (bridged from ATP).
+
+    Population: cells also clear toxin from the shared medium, so a dense population
+    protects its members.
+    """
+    model = build_resource_limited_population()
+    model.name = "Stress-responsive cell population"
+    model.description = (
+        "Energy metabolism, growth and division (as in the resource-limited population), "
+        "plus a toxin stress response: toxin entry, induced detoxification that costs ATP, "
+        "and toxin-dependent death competing with starvation."
+    )
+    g = model.graph
+    cell = next(e for e in g.entities if e.entity_type == EntityType.CELL_TYPE)
+    env = next(e for e in g.entities if e.entity_type == EntityType.ENVIRONMENT)
+    atp = g.resolve_entity("ATP")
+    starvation = next(b for b in model.bindings.values() if b.label == "death")
+    starvation.label = "starvation"
+    for bridge in list(model.bridges.values()):
+        if bridge.label == "ATP -> death hazard":
+            del model.bridges[bridge.id]
+            model.add_bridge(bridge.model_copy(update={"label": "ATP -> starvation hazard"}))
+
+    toxin = species(model, env, "Toxin", EntityType.MOLECULE)
+    toxin_in = species(model, cell, "Toxin_in", EntityType.MOLECULE)
+    detox = species(model, cell, "Detox", EntityType.PROTEIN)
+    model.add_binding(
+        cellular(
+            "toxin entry",
+            PASSIVE,
+            {
+                "external": [PortBinding(entity_id=toxin.id)],
+                "internal": [PortBinding(entity_id=toxin_in.id)],
+            },
+            rate=Q(2, "1/h"),
+        )
+    )
+    model.add_binding(
+        hill_synthesis(
+            "stress response",
+            "activation",
+            product=detox,
+            regulator=toxin_in,
+            basal=Q(0.01, "mM/h"),
+            vmax=Q(1.5, "mM/h"),
+            K=Q(0.2, "mM"),
+            n=Q(2, "1"),
+        )
+    )
+    model.add_binding(mass_action("Detox turnover", [(detox, 1)], [], Q(0.3, "1/h")))
+    model.add_binding(
+        mass_action(
+            "detoxification",
+            [(toxin_in, 1), (detox, 1), (atp, 1)],
+            [(detox, 1)],
+            Q(4, "1/(mM^2*h)"),
+        )
+    )
+    toxicity = model.add_binding(
+        cellular("toxicity", DEATH, {"cell": [PortBinding(entity_id=cell.id, variable="volume")]})
+    )
+    model.add_bridge(
+        ScaleBridge(
+            label="toxin -> toxicity hazard",
+            source=PortBinding(entity_id=toxin_in.id),
+            target_binding_id=toxicity.id,
+            target_parameter="hazard",
+            mapping=BridgeMapping(
+                kind=MappingKind.HILL,
+                parameters={
+                    "baseline": Q(0, "1/h"),
+                    "amplitude": Q(0.6, "1/h"),
+                    "K": Q(0.5, "mM"),
+                    "n": Q(3, "1"),
+                },
+            ),
+            assumptions=("Toxin damage is the only toxin-dependent cause of death.",),
+            approximations=("Damage is instantaneous: no accumulated-damage memory.",),
+            validation_status=EvidenceStatus.ARTIFICIAL,
+        )
+    )
+    model.set_initial(toxin.id, Q(0, "mM"))
+    model.set_initial(toxin_in.id, Q(0, "mM"))
+    model.set_initial(detox.id, Q(0, "mM"))
     return model

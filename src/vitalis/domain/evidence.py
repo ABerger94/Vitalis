@@ -49,3 +49,9 @@ class EvidenceRecord(BaseModel):
     limitations: list[str] = Field(default_factory=list)
     license: str | None = None
     imported_at: datetime = Field(default_factory=utc_now)
+
+
+#: Statuses that assert something about the evidence, so they need at least one record.
+EVIDENCE_BACKED_STATUSES = frozenset(
+    {EvidenceStatus.SUPPORTED, EvidenceStatus.PARTIALLY_SUPPORTED, EvidenceStatus.CONTRADICTED}
+)

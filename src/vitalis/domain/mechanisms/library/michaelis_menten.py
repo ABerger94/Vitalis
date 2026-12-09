@@ -95,3 +95,8 @@ class MichaelisMentenReaction(Mechanism):
         s = max(y[self._s], 0.0)
         e = max(y[self._e], 0.0)
         return float(self._kcat * e * s / (self._km + s))
+
+    def flux_batch(self, X: np.ndarray) -> np.ndarray:
+        s = np.maximum(X[:, self._s], 0.0)
+        e = np.maximum(X[:, self._e], 0.0)
+        return np.asarray(self._kcat * e * s / (self._km + s), dtype=float)

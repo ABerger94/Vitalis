@@ -7,20 +7,21 @@ VITALIS is a scientific modeling platform first and a visualization platform sec
 Every simulation is reproducible, and every conclusion keeps its assumptions and evidence.
 
 - Specification: [`docs/architecture/technical-specification.md`](docs/architecture/technical-specification.md)
-- Current sprint: [`docs/development/sprint-03-plan.md`](docs/development/sprint-03-plan.md)
-  (previous: [`sprint-02-plan.md`](docs/development/sprint-02-plan.md),
-  [`sprint-01-plan.md`](docs/development/sprint-01-plan.md))
+- Current sprint: [`docs/development/sprint-04-plan.md`](docs/development/sprint-04-plan.md)
+  (previous: [`sprint-03`](docs/development/sprint-03-plan.md),
+  [`sprint-02`](docs/development/sprint-02-plan.md),
+  [`sprint-01`](docs/development/sprint-01-plan.md))
 - Data ownership: [`docs/architecture/data-ownership.md`](docs/architecture/data-ownership.md)
 
-## Status: Sprint 3 (cells, populations, scale bridges)
+## Status: Sprint 4 (gene regulation, environmental stress, stochastic sensitivity, evidence)
 
 | Spec technology | State |
 |---|---|
 | Living Systems Graph | entities, typed relationships with formal semantics, traversal, validation, canonical hashing |
-| Mechanism Contract System | immutable versioned contracts; mass action (ODE + SSA, vectorized kernel), Michaelis–Menten; cellular uptake, growth, division and death |
+| Mechanism Contract System | immutable versioned contracts; mass action (ODE + SSA, vectorized kernel), Michaelis–Menten, Hill-regulated gene expression (activation/repression, ODE + SSA); cellular uptake, passive transport, growth, division and death |
 | Hybrid Simulation Engine | lifecycle, ODE (SciPy, dense output), exact stochastic (Gillespie) and agent-based cell-population solvers (exact division/death events by root finding), event queue with timed interventions, pause/resume/cancel, bitwise-exact checkpoints |
-| Evidence & Provenance | evidence records, run records with versions, seeds, environment, events and data hashes; model version lineage and diffs |
-| Discovery | observables, parameter sweeps, condition comparisons (CI, Welch), normalized local sensitivity |
+| Evidence & Provenance | evidence records cited by entities, mechanisms and bridges (editable in Construct), run records with versions, seeds, environment, events and data hashes; model version lineage and diffs |
+| Discovery | observables, parameter sweeps, condition comparisons (CI, Welch), normalized local sensitivity (replicates with common random numbers and standard errors for stochastic models) |
 | Adaptive Fidelity | manual representation choice (continuous concentration / discrete count / cell population), always recorded |
 | Causal Scale Bridging | declared, unit-checked molecular → cellular bridges (linear, Hill, Hill repression) with assumptions and validation status recorded in every run |
 
@@ -41,6 +42,8 @@ vitalis run ./demo-project "Catalytic rate doubling" --workers 4
 vitalis versions ./demo-project enzyme
 vitalis diff ./demo-project enzyme   # latest version vs the one before
 vitalis sensitivity ./demo-project "Catalytic rate doubling" -o max:ES -o "time_to(0.5):P"
+vitalis sensitivity ./demo-project "Energy metabolism" -o "max:Cells.count" -r 8 \
+    -p glycolysis.k -p "ATP -> growth rate.amplitude"   # stochastic: ± standard error
 vitalis show ./demo-project <run-id-prefix>
 vitalis reproduce ./demo-project <run-id-prefix>
 python examples/basic_reaction/run_basic_reaction.py

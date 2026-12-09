@@ -7,6 +7,7 @@ impossible *execution* dependencies are errors (checked by the model compiler).
 from __future__ import annotations
 
 from vitalis.domain.entities import DEFAULT_ENTITY_TYPES, EntityTypeRegistry
+from vitalis.domain.evidence import EVIDENCE_BACKED_STATUSES
 from vitalis.domain.relationships import (
     DEFAULT_RELATIONSHIP_SEMANTICS,
     Direction,
@@ -50,6 +51,12 @@ def validate_graph(
                 report.error(
                     "evidence.missing", f"entity '{e.name}' cites missing evidence {ev_id}", e.id
                 )
+        if not e.evidence_ids and e.evidence_status in EVIDENCE_BACKED_STATUSES:
+            report.warning(
+                "evidence.status_without_evidence",
+                f"entity '{e.name}' is marked '{e.evidence_status.value}' but cites no evidence",
+                e.id,
+            )
         for pname, prop in e.properties.items():
             if prop.allowed_values is not None and prop.value not in prop.allowed_values:
                 report.error(

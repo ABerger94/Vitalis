@@ -79,3 +79,29 @@ def test_resume_from_snapshot_equals_uninterrupted_run(registry) -> None:  # typ
     resumed = Simulation(compiled, full_cfg, seed=999).run(start_state=first.final_state)
     assert resumed.times[0] == 50
     assert np.array_equal(resumed.series("mRNA"), full.series("mRNA")[50:])
+
+
+def test_replicate_sensitivity_of_birth_death_mean(registry) -> None:  # type: ignore[no-untyped-def]
+    """Stationary mean k/g: d ln<n> / d ln k = 1 and d ln<n> / d ln g = -1 exactly.
+    The replicate estimate must agree within a few standard errors."""
+    from vitalis.discovery.sensitivity import local_sensitivity
+
+    model = build_birth_death_model(2.0, 0.1)  # mean 20
+    cfg = SolverConfiguration(kind=SolverKind.STOCHASTIC_SSA, t_end=200, observation_interval=1)
+    report = local_sensitivity(
+        model,
+        registry,
+        N,
+        cfg,
+        ["mean:mRNA"],
+        parameters=["transcription.k", "degradation.k"],
+        relative_step=0.1,
+        seeds=range(40),
+    )
+    assert report.seeds == list(range(40))
+    by = {e.parameter: e for e in report.entries}
+    for name, expected in (("transcription.k", 1.0), ("degradation.k", -1.0)):
+        e = by[name]
+        assert e.normalized_se is not None and 0 < e.normalized_se < 0.2
+        # central differences of k/g over +-10% are exact for k; for 1/g the bias is ~h^2
+        assert abs(e.normalized - expected) < 4 * e.normalized_se + 0.02
