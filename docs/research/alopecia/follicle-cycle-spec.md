@@ -80,11 +80,13 @@ not shown").
 |---|---|---|---|---|
 | Anagen duration | log-normal, mean 16.91, SD 19.49 | month | calibration data (one subject) | R2, subject 1 |
 | Catagen + telogen duration | log-normal, mean 1.79, SD 0.82 | month | calibration data (one subject) | R2, subject 1 |
-| Catagen share of the C+T interval | — | — | **ASSUMPTION** (no human data at monthly resolution); catagen is kept as a state so that premature anagen → catagen entry (telogen effluvium) is representable | — |
+| Catagen share of the C+T interval | catagen log-normal mean 0.5, SD 0.15; telogen mean 1.29, SD 0.806 (the remainder of R2's C+T mean and variance) | month | **ASSUMPTION** (no human data at monthly resolution; 0.5 month ≈ the textbook two weeks); catagen is kept as a state so that premature anagen → catagen entry (telogen effluvium) is representable | — |
 | Latency duration | log-normal, mean 5.23, SD 5.18 | month | calibration data (one subject) | R2, subject 1 |
 | Minimum phase duration | none in the model; R2's 1-month floor is a sampling artefact, so observables are compared at monthly resolution instead | — | decision, see D2 | R2 |
 | Follicle independence | independent | — | **ASSUMPTION** (D4); R2 makes the same assumption | R2 |
 | Follicles per scalp | about 10⁵ | — | order of magnitude | R2 (introduction, no primary citation) |
+| Month | 1/12 Julian year (30.44 days) | — | convention (R2 does not define it) | — |
+| Telogen-effluvium trigger | anagen → catagen hazard × 30 for 7 days | — | **ASSUMPTION**: sets the size of the response, not its timing | — |
 | Textbook values (anagen ≈ 3 years, catagen ≈ 2 weeks, telogen ≈ 3 months, no latency) | — | — | **ASSUMPTION**, used only for the zero-latency oracle consistency check | Phase 0 plan §5.3 |
 
 Subjects 2 and 3 (balding) are reserved for A4 (androgenetic alopecia); they are not used

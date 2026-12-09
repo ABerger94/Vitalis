@@ -6,12 +6,16 @@ Its content hash (which excludes volatile timestamps) identifies it in experimen
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from vitalis.domain.component_provenance import ComponentProvenance, ReferenceContext
+from vitalis.domain.component_provenance import (
+    _PROVENANCE_FIELDS,
+    ComponentProvenance,
+    ReferenceContext,
+)
 from vitalis.domain.evidence import (
     SPECULATIVE_STATUSES,
     EvidenceRecord,
@@ -36,6 +40,27 @@ class PortBinding(BaseModel):
     stoichiometry: int = Field(default=1, ge=1)
 
 
+class StateTransition(BaseModel):
+    """The named-state change a state-transition mechanism makes to a unit.
+
+    The categorical variable is the one bound to the mechanism's ``unit`` port. When
+    the transition fires, the unit leaves ``source`` and enters ``target`` and its
+    phase age restarts at zero. ``event`` names a countable event that happens at the
+    transition (e.g. ``shedding`` when a telogen hair is released)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source: str = Field(min_length=1)
+    target: str = Field(min_length=1)
+    event: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]*$")
+
+    @model_validator(mode="after")
+    def _distinct(self) -> StateTransition:
+        if self.source == self.target:
+            raise ValueError("a transition must change state (source equals target)")
+        return self
+
+
 class MechanismBinding(ComponentProvenance):
     """An instance of a mechanism contract applied to specific entities.
 
@@ -54,6 +79,11 @@ class MechanismBinding(ComponentProvenance):
     evidence_ids: list[UUID] = Field(default_factory=list)
     evidence_status: EvidenceStatus = EvidenceStatus.UNVALIDATED
     assumptions: list[str] = Field(default_factory=list)
+    #: State-transition mechanisms only: which named state change this binding makes.
+    #: Omitted from the document when unset.
+    transition: StateTransition | None = None
+
+    omitted_when_empty: ClassVar[tuple[str, ...]] = (*_PROVENANCE_FIELDS, "transition")
 
     @property
     def ref(self) -> str:

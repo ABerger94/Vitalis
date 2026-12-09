@@ -33,12 +33,12 @@ from PySide6.QtWidgets import (
 from vitalis.application.model_diff import diff_models
 from vitalis.application.parsing import parse_quantity
 from vitalis.domain.bridges import ScaleBridge
-from vitalis.domain.entities import EntityType
 from vitalis.domain.evidence import EvidenceRecord
 from vitalis.domain.model import MechanismBinding, ModelDefinition
 from vitalis.domain.representation import Representation
 from vitalis.domain.validation import Severity
 from vitalis.simulation.compiler import validate_model
+from vitalis.simulation.factory import suggested_representation
 from vitalis.ui.dialogs import (
     BridgeDialog,
     EntityDialog,
@@ -238,11 +238,10 @@ class ConstructWorkspace(QWidget):
         else:
             self.saved = self.state.load_model(model_id)
             self.draft = self.saved.next_version()
-            if any(e.entity_type == EntityType.POPULATION for e in self.draft.graph.entities):
+            suggested = suggested_representation(self.draft)
+            if suggested is not Representation.CONCENTRATION:
                 self.representation.blockSignals(True)
-                self.representation.setCurrentIndex(
-                    self.representation.findData(Representation.CELL_POPULATION.value)
-                )
+                self.representation.setCurrentIndex(self.representation.findData(suggested.value))
                 self.representation.blockSignals(False)
         self._changed()
 

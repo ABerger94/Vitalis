@@ -48,6 +48,9 @@ class ExecutionType(StrEnum):
     DISCRETE_EVENT = "discrete_event"
     #: Continuous rule evaluated for every individual (growth, membrane transport).
     AGENT_RULE = "agent_rule"
+    #: Moves an individual unit from one named state to another as a discrete event
+    #: (unit-population representation).
+    STATE_TRANSITION = "state_transition"
 
 
 class PortRole(StrEnum):

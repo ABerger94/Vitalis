@@ -326,3 +326,83 @@ def test_review_state_is_visible_in_inspector_and_discover(app) -> None:  # type
     dlg.editor.setPlainText('{"parameter_sources": {"k": {"assumption": "illustrative"}}}')
     dlg._try_accept()
     assert dlg.result_value.parameter_sources["k"].assumption == "illustrative"
+
+
+@pytest.fixture
+def hair_window(app, tmp_path: Path, slot_errors):  # type: ignore[no-untyped-def]
+    from vitalis.biology.hair.telogen_effluvium import build_telogen_effluvium, trigger
+    from vitalis.ui.main_window import MainWindow
+
+    model = build_telogen_effluvium(follicles=500)
+    root = tmp_path / "hair"
+    with Project.create(root, "hair") as project:
+        project.save_model(model)
+        exp = ExperimentDefinition.for_model(
+            model,
+            name="effluvium",
+            representation=Representation.UNIT_POPULATION,
+            solver=SolverConfiguration(
+                kind=SolverKind.UNIT_EVENTS,
+                t_end=120,
+                observation_interval=10,
+                time_unit="day",
+                snapshot_every=3,
+                record_sojourns=True,
+            ),
+            treatments=(
+                ExperimentCondition(name="trigger", interventions=(trigger(Q(20, "day")),)),
+            ),
+            base_seed=3,
+        )
+        project.save_experiment(exp)
+        project.run_experiment(exp.id)
+    w = MainWindow()
+    w.open_project(root)
+    w.show()
+    app.processEvents()
+    yield w
+    w.close()
+    app.processEvents()
+    assert not slot_errors, slot_errors
+
+
+def test_unit_population_construct_simulate_discover(hair_window, app) -> None:  # type: ignore[no-untyped-def]
+    w = hair_window
+    assert w.construct.representation.currentData() == Representation.UNIT_POPULATION.value
+    s = w.simulate
+    s._sync_representation()
+    assert s.representation.currentData() == Representation.UNIT_POPULATION.value
+    assert s.solver_kind.currentData() == SolverKind.UNIT_EVENTS.value
+    assert not s.coupling.isEnabled()
+
+    d = w.discover
+    w.go("Discover")
+    d.experiment_box.setCurrentIndex(d.experiment_box.findText("effluvium"))
+    app.processEvents()
+    d.variable_box.setCurrentText("Scalp follicles.shedding (cumulative)")
+    app.processEvents()
+    assert set(d.curves) == {"control", "trigger"}
+    names = [d.cell_variable.itemText(i) for i in range(d.cell_variable.count())]
+    assert names[:2] == ["phase", "phase_age"] and "unit_id" not in names
+    d.cell_variable.setCurrentText("phase")
+    d.cell_time.setValue(d.cell_time.maximum())
+    app.processEvents()
+    assert "anagen" in d.lineage_summary.text()
+    d.cell_variable.setCurrentText("phase_age")
+    app.processEvents()
+    assert "sojourns recorded" in d.lineage_summary.text()
+
+
+def test_entity_dialog_builds_a_categorical_unit(app) -> None:  # type: ignore[no-untyped-def]
+    from vitalis.domain.entities import StateKind
+    from vitalis.ui.dialogs import EntityDialog
+
+    dlg = EntityDialog()
+    dlg.name.setText("Follicle")
+    dlg.type.setCurrentText("structure")
+    assert not dlg.states.isHidden()
+    dlg.states.setText("anagen, catagen, telogen, latency")
+    entity = dlg.build()
+    spec = entity.state_schema["phase"]
+    assert spec.kind is StateKind.CATEGORICAL
+    assert spec.values == ("anagen", "catagen", "telogen", "latency")

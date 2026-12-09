@@ -38,12 +38,17 @@ def parse_overrides(text: str) -> tuple[dict[str, Quantity], dict[str, Quantity]
 
 
 _IV = re.compile(
-    r"^\s*(set|add|multiply)\s+(\S+)\s+(?:to\s+|by\s+)?(.+?)\s+at\s+(.+?)\s*$", re.IGNORECASE
+    r"^\s*(set|add|multiply)\s+(\S+)\s+(?:to\s+|by\s+)?(.+?)\s+at\s+(.+?)"
+    r"(?:\s+until\s+(.+?))?\s*$",
+    re.IGNORECASE,
 )
 
 
 def parse_intervention(text: str) -> Intervention:
-    """``"add S 50 uM at 10 s"``, ``"set E 0 uM at 5 min"``, ``"multiply S by 0.5 at 2 s"``."""
+    """``"add S 50 uM at 10 s"``, ``"set E 0 uM at 5 min"``, ``"multiply S by 0.5 at 2 s"``.
+
+    A sustained change ends with ``until``: ``"set anagen_exit.hazard_multiplier to 3 at
+    0 d until 90 d"``."""
     m = _IV.match(text)
     if not m:
         raise ValueError(f"cannot parse intervention '{text}' (e.g. 'add S 50 uM at 10 s')")
@@ -55,4 +60,5 @@ def parse_intervention(text: str) -> Intervention:
         operation=op,
         value=value,
         label=text.strip(),
+        until=parse_quantity(m.group(5), "s") if m.group(5) else None,
     )

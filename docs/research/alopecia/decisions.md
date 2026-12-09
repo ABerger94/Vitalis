@@ -72,6 +72,15 @@ applied before ends. A checkpoint restore rebuilds the active set from the inter
 list and the restore time, so a resumed run matches an uninterrupted one bit for bit.
 Designed and tested in A2, together with `until`, because A8's combinations depend on it.
 
+Implementation (A2): intervals are half-open `[time, until)`, so windows that abut do
+not overlap. The value in force is the parameter's base value with the one active
+sustained intervention applied; it is recomputed once every event due at an instant has
+been applied, so the start-before-end order cannot change it. Instantaneous
+interventions (no `until`) change the base value, including while a window is active.
+No composition rules exist yet, so any overlap of sustained interventions on the same
+parameter is rejected (`intervention.overlap`). `until` is accepted for unit-population
+parameter targets only; the molecular and cell-population engines reject it.
+
 ## D4 — Environment semantics (decided 2026-12-09, default adopted)
 
 Shared environment variables are declared parameters, static or externally

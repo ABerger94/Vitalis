@@ -142,6 +142,10 @@ _UNIT_TABLE: dict[str, tuple[float, Dimensions]] = {
     "hr": (3600.0, _TIME),
     "day": (86400.0, _TIME),
     "d": (86400.0, _TIME),
+    "week": (7 * 86400.0, _TIME),
+    # Julian year and its twelfth: the convention for "month" in follicle-cycle data.
+    "month": (365.25 * 86400.0 / 12, _TIME),
+    "year": (365.25 * 86400.0, _TIME),
     # mass
     "kg": (1.0, _MASS),
     "g": (1e-3, _MASS),

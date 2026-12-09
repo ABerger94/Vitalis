@@ -20,7 +20,14 @@ from enum import StrEnum
 from typing import Any
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from vitalis.domain.representation import Representation
 from vitalis.domain.units import Quantity, UnitError, parse_unit
@@ -46,6 +53,17 @@ class Intervention(BaseModel):
     operation: InterventionOperation
     value: Quantity
     label: str | None = None
+    #: End of a sustained intervention: the target returns to the value it had before
+    #: ``time``. Supported for parameter targets of unit populations only. Omitted from
+    #: saved documents when unset, so existing experiments keep their hashes.
+    until: Quantity | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_until(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if self.until is None:
+            data.pop("until", None)
+        return data
 
     @model_validator(mode="after")
     def _check(self) -> Intervention:
@@ -53,6 +71,11 @@ class Intervention(BaseModel):
             raise ValueError(f"intervention time must be a time, got '{self.time.unit}'")
         if self.time.value < 0:
             raise ValueError("intervention time must be non-negative")
+        if self.until is not None:
+            if self.until.parsed_unit.dimensions != _TIME_DIMS:
+                raise ValueError(f"'until' must be a time, got '{self.until.unit}'")
+            if self.until.to_si() <= self.time.to_si():
+                raise ValueError("'until' must be later than the intervention time")
         if (
             self.operation is InterventionOperation.MULTIPLY
             and not self.value.parsed_unit.is_dimensionless
@@ -61,7 +84,10 @@ class Intervention(BaseModel):
         return self
 
     def describe(self) -> str:
-        return self.label or f"{self.operation.value} {self.target} {self.value} at t={self.time}"
+        if self.label:
+            return self.label
+        text = f"{self.operation.value} {self.target} {self.value} at t={self.time}"
+        return text if self.until is None else f"{text} until t={self.until}"
 
 
 @dataclass(order=True, frozen=True)
@@ -125,6 +151,13 @@ def compile_interventions(
     events: list[ScheduledEvent] = []
     for seq, iv in enumerate(interventions):
         ref = iv.describe()
+        if iv.until is not None:
+            report.error(
+                "intervention.until_unsupported",
+                "sustained interventions ('until') apply to unit-population parameters only",
+                ref,
+            )
+            continue
         try:
             index = model.index(iv.target)
         except KeyError:

@@ -12,7 +12,7 @@ them voids a review of the component.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -83,10 +83,13 @@ class ComponentProvenance(BaseModel):
     evidence_assessments: dict[UUID, EvidenceAssessment] = Field(default_factory=dict)
     species_transfers: dict[UUID, SpeciesTransfer] = Field(default_factory=dict)
 
+    #: Fields left out of the document while empty (subclasses may add their own).
+    omitted_when_empty: ClassVar[tuple[str, ...]] = _PROVENANCE_FIELDS
+
     @model_serializer(mode="wrap")
     def _omit_empty_provenance(self, handler: SerializerFunctionWrapHandler) -> Any:
         data = handler(self)
-        for name in _PROVENANCE_FIELDS:
+        for name in self.omitted_when_empty:
             if not getattr(self, name):
                 data.pop(name, None)
         return data

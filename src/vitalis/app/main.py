@@ -190,6 +190,74 @@ def cmd_demo(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def cmd_hair_demo(args: argparse.Namespace) -> int:
+    """Healthy scalp follicle cycle and a telogen-effluvium trigger (Sprint A2)."""
+    from vitalis.application.experiments import ExperimentCondition, ExperimentDefinition
+    from vitalis.application.projects import Project
+    from vitalis.biology.hair.cycle import R2_ANAGEN, R2_LATENCY, telogen_moments
+    from vitalis.biology.hair.telogen_effluvium import (
+        build_telogen_effluvium,
+        shedding_response,
+        trigger,
+    )
+    from vitalis.discovery.metrics import Observable
+    from vitalis.domain.representation import Representation
+    from vitalis.domain.units import Q
+    from vitalis.simulation.solvers import SolverConfiguration, SolverKind
+
+    project = Project.create(args.project, "VITALIS hair cycle")
+    print(f"Created project {project.name} at {project.root}")
+    model = build_telogen_effluvium(follicles=args.follicles)
+    project.save_model(model)
+    onset = Q(365, "day")
+    exp = ExperimentDefinition.for_model(
+        model,
+        name="Telogen effluvium after a transient trigger",
+        hypothesis=(
+            "A transient rise in the anagen exit hazard is followed, after about the "
+            "calibrated catagen + telogen duration, by excess shedding; phase fractions "
+            "then return toward baseline."
+        ),
+        representation=Representation.UNIT_POPULATION,
+        solver=SolverConfiguration(
+            kind=SolverKind.UNIT_EVENTS, t_end=1095, observation_interval=7, time_unit="day"
+        ),
+        treatments=(
+            ExperimentCondition(name="trigger at day 365", interventions=(trigger(onset),)),
+        ),
+        replicates=args.replicates,
+        base_seed=2000,
+    )
+    project.save_experiment(exp)
+    print(f"\nExperiment '{exp.name}' ({args.follicles} follicles, {args.replicates} replicates)")
+    t_mean, _ = telogen_moments()
+    d = [R2_ANAGEN[0], 0.5, t_mean, R2_LATENCY[0]]
+    oracle = [x / sum(d) for x in d]
+    outcomes = project.run_experiment(exp.id)
+    for o in outcomes:
+        r = o.result
+        fractions = [
+            Observable.parse(f"fraction:Scalp follicles.{p}").evaluate(r)
+            for p in ("anagen", "catagen", "telogen", "latency")
+        ]
+        line = ", ".join(f"{f:.3f}" for f in fractions)
+        text = f"- {o.record.condition:<20} rep {o.record.replicate}: fractions {line}"
+        if o.record.condition != "control":
+            resp = shedding_response(r, onset)
+            text += (
+                f" | excess shedding {resp.excess_fraction:.1%} of follicles, mean lag "
+                f"{resp.mean_lag_days:.0f} d, peak {resp.peak_lag_days:.0f} d"
+            )
+        print(text)
+    print("  renewal oracle (control): " + ", ".join(f"{f:.3f}" for f in oracle))
+    print(
+        "  Simulation output only: not reviewed, not a clinical prediction. Held-out lag "
+        "targets: docs/research/alopecia/validation-targets.md (H1-H3)."
+    )
+    project.close()
+    return 0
+
+
 def cmd_runs(args: argparse.Namespace) -> int:
     from vitalis.application.projects import Project
 
@@ -591,6 +659,14 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--replicates", type=int, default=20)
     d.set_defaults(func=cmd_demo)
 
+    hd = sub.add_parser(
+        "hair-demo", help="create a hair-cycle project: healthy cycle and telogen effluvium"
+    )
+    hd.add_argument("project", type=Path)
+    hd.add_argument("--follicles", type=int, default=10_000)
+    hd.add_argument("--replicates", type=int, default=2)
+    hd.set_defaults(func=cmd_hair_demo)
+
     r = sub.add_parser("runs", help="list runs in a project")
     r.add_argument("project", type=Path)
     r.set_defaults(func=cmd_runs)
@@ -611,7 +687,12 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument(
         "--representation",
         default="continuous_concentration",
-        choices=["continuous_concentration", "discrete_count"],
+        choices=[
+            "continuous_concentration",
+            "discrete_count",
+            "cell_population",
+            "unit_population",
+        ],
     )
     v.set_defaults(func=cmd_validate)
 

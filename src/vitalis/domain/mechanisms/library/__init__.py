@@ -13,6 +13,10 @@ from vitalis.domain.mechanisms.library.michaelis_menten import (
     MichaelisMentenVmaxReaction,
 )
 from vitalis.domain.mechanisms.library.regulation import HillActivation, HillRepression
+from vitalis.domain.mechanisms.library.state_transition import (
+    ConstantHazardTransition,
+    LogNormalTransition,
+)
 
 BUILTIN_MECHANISMS = (
     MassActionReaction,
@@ -25,6 +29,8 @@ BUILTIN_MECHANISMS = (
     CellGrowth,
     CellDivision,
     CellDeath,
+    LogNormalTransition,
+    ConstantHazardTransition,
 )
 
 __all__ = [
@@ -32,8 +38,10 @@ __all__ = [
     "CellDeath",
     "CellDivision",
     "CellGrowth",
+    "ConstantHazardTransition",
     "HillActivation",
     "HillRepression",
+    "LogNormalTransition",
     "MassActionReaction",
     "MembraneUptake",
     "MichaelisMentenReaction",

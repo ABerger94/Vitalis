@@ -23,7 +23,13 @@ from PySide6.QtWidgets import (
 
 from vitalis.application.parsing import parse_quantity
 from vitalis.domain.bridges import BridgeAggregation, BridgeMapping, MappingKind, ScaleBridge
-from vitalis.domain.entities import BiologicalEntity, EntityType, Property, StateVariableSpec
+from vitalis.domain.entities import (
+    BiologicalEntity,
+    EntityType,
+    Property,
+    StateKind,
+    StateVariableSpec,
+)
 from vitalis.domain.evidence import EvidenceRecord, EvidenceStatus, EvidenceType
 from vitalis.domain.mechanisms.registry import MechanismRegistry
 from vitalis.domain.model import MechanismBinding, ModelDefinition, PortBinding
@@ -69,10 +75,13 @@ class EntityDialog(_FormDialog):
         self.type.setCurrentText(EntityType.MOLECULE.value)
         self.description = QLineEdit()
         self.volume = QLineEdit("0.15 nL")
+        self.states = QLineEdit()
+        self.states.setPlaceholderText("e.g. anagen, catagen, telogen, latency")
         self.form.addRow("Name", self.name)
         self.form.addRow("Type", self.type)
         self.form.addRow("Description", self.description)
         self.form.addRow("Volume", self.volume)
+        self.form.addRow("States", self.states)
         self.schema_hint = QLabel()
         self.schema_hint.setWordWrap(True)
         self.form.addRow(self.schema_hint)
@@ -82,10 +91,12 @@ class EntityDialog(_FormDialog):
 
     def _type_changed(self, entity_type: str) -> None:
         is_env = entity_type == EntityType.ENVIRONMENT
-        self.volume.setVisible(is_env)
-        label = self.form.labelForField(self.volume)
-        if label is not None:
-            label.setVisible(is_env)
+        is_unit = entity_type == EntityType.STRUCTURE
+        for widget, visible in ((self.volume, is_env), (self.states, is_unit)):
+            widget.setVisible(visible)
+            label = self.form.labelForField(widget)
+            if label is not None:
+                label.setVisible(visible)
         self.schema_hint.setText(
             {
                 EntityType.POPULATION: "Populations hold a cell count (initial condition "
@@ -94,6 +105,9 @@ class EntityDialog(_FormDialog):
                 "species it 'contains' become intracellular state.",
                 EntityType.ENVIRONMENT: "The shared medium; species it 'contains' are external "
                 "concentrations that all cells share.",
+                EntityType.STRUCTURE: "A unit of a unit population (e.g. a hair follicle). "
+                "List its named states to give it a categorical 'phase' variable; a "
+                "population that 'contains' it holds the unit count (unit count).",
             }.get(EntityType(entity_type), "")
         )
 
@@ -109,6 +123,16 @@ class EntityDialog(_FormDialog):
         elif entity_type == EntityType.CELL_TYPE:
             fields["state_schema"] = {
                 "volume": StateVariableSpec(name="volume", unit="fL", description="Cell volume")
+            }
+        elif entity_type == EntityType.STRUCTURE and self.states.text().strip():
+            values = tuple(v.strip() for v in self.states.text().split(",") if v.strip())
+            fields["state_schema"] = {
+                "phase": StateVariableSpec(
+                    name="phase",
+                    description="Named state",
+                    kind=StateKind.CATEGORICAL,
+                    values=values,
+                )
             }
         elif entity_type == EntityType.ENVIRONMENT:
             vol = parse_quantity(self.volume.text())

@@ -38,6 +38,7 @@ from vitalis.discovery.sweeps import (
     value_labels,
 )
 from vitalis.domain.review import ReviewLevel
+from vitalis.simulation.results import SimulationResult
 from vitalis.ui.state import AppState
 from vitalis.ui.widgets import fill_table, heading, make_table, selected_payload
 
@@ -263,7 +264,7 @@ class DiscoverWorkspace(QWidget):
         if runs:
             first = next(iter(runs.values())).result
             assert first.agents is not None
-            names = [k for k in first.agents.snapshots if k not in ("time", "cell_id")]
+            names = [k for k in first.agents.snapshots if k not in ("time", "cell_id", "unit_id")]
             times = first.times
         current = self.cell_variable.currentText()
         self.cell_variable.blockSignals(True)
@@ -299,13 +300,17 @@ class DiscoverWorkspace(QWidget):
             c: o.result.agents.cells_at(t)[variable]  # type: ignore[union-attr]
             for c, o in runs.items()
         }
+        first = next(iter(runs.values())).result
+        if any(v.dtype == object for v in snapshots.values()):
+            self._draw_categories(snapshots, variable, t, unit, first)
+            return
         values = np.concatenate([v for v in snapshots.values() if v.size] or [np.zeros(0)])
         self.cell_plot.setTitle(f"Distribution of {variable} over living cells at {t:g} {unit}")
-        first = next(iter(runs.values())).result
         units = {v.name: v.unit for v in first.variables}
         unit_text = units.get(f"{variable} (mean)")
         self.cell_plot.setLabel("bottom", f"{variable} [{unit_text}]" if unit_text else variable)
-        self.cell_plot.setLabel("left", "cells")
+        is_units = "unit_population" in first.metadata
+        self.cell_plot.setLabel("left", "units" if is_units else "cells")
         if values.size:
             lo, hi = float(values.min()), float(values.max())
             edges = np.linspace(lo, hi if hi > lo else lo + 1.0, 31)
@@ -316,8 +321,11 @@ class DiscoverWorkspace(QWidget):
                     counts,
                     stepMode="center",
                     pen=pg.mkPen(PALETTE[i % len(PALETTE)], width=2),
-                    name=f"{condition} ({v.size} cells)",
+                    name=f"{condition} ({v.size} {'units' if is_units else 'cells'})",
                 )
+        if is_units:
+            self.lineage_summary.setText(self._unit_summary(runs))
+            return
         lines = []
         for condition, o in runs.items():
             lineage = o.result.agents.lineage  # type: ignore[union-attr]
@@ -331,6 +339,51 @@ class DiscoverWorkspace(QWidget):
                 + f", up to generation {int(gens.max()) if gens.size else 0}"
             )
         self.lineage_summary.setText("<br>".join(lines))
+
+    def _draw_categories(
+        self,
+        snapshots: dict[str, np.ndarray],
+        variable: str,
+        t: float,
+        unit: str,
+        first: SimulationResult,
+    ) -> None:
+        """Share of units in each named state (unit populations)."""
+        states = list(first.metadata.get("unit_population", {}).get("states", []))
+        for v in snapshots.values():
+            states += [str(x) for x in v if str(x) not in states]
+        self.cell_plot.setTitle(f"Share of units in each {variable} at {t:g} {unit}")
+        self.cell_plot.setLabel("bottom", f"{variable} ({', '.join(states)})")
+        self.cell_plot.setLabel("left", "fraction of units")
+        n = max(1, len(snapshots))
+        width = 0.8 / n
+        lines = []
+        for i, (condition, v) in enumerate(snapshots.items()):
+            shares = np.array(
+                [float(np.mean(v == s)) if v.size else 0.0 for s in states], dtype=float
+            )
+            x = np.arange(len(states)) - 0.4 + width * (i + 0.5)
+            self.cell_plot.addItem(
+                pg.BarGraphItem(x=x, height=shares, width=width, brush=PALETTE[i % len(PALETTE)])
+            )
+            lines.append(
+                f"<b>{condition}</b>: "
+                + ", ".join(f"{s} {f:.1%}" for s, f in zip(states, shares, strict=True))
+            )
+        self.lineage_summary.setText("<br>".join(lines))
+
+    @staticmethod
+    def _unit_summary(runs: dict[str, RunOutcome]) -> str:
+        lines = []
+        for condition, o in runs.items():
+            sojourns = o.result.agents.lineage  # type: ignore[union-attr]
+            n = int(sojourns["unit_id"].size) if "unit_id" in sojourns else 0
+            lines.append(
+                f"<b>{condition}</b>: {n} sojourns recorded"
+                if n
+                else f"<b>{condition}</b>: sojourns not recorded (enable record_sojourns)"
+            )
+        return "<br>".join(lines)
 
     def conditions(self) -> dict[str, list[RunOutcome]]:
         grouped: dict[str, list[RunOutcome]] = {}

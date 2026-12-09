@@ -27,6 +27,8 @@ class SolverKind(StrEnum):
     STOCHASTIC_SSA = "stochastic_ssa"
     #: Individual cells: continuous within-cell dynamics plus division/death events.
     AGENT_BASED = "agent_based"
+    #: Individual units changing named state by exact stochastic events.
+    UNIT_EVENTS = "unit_events"
 
 
 class SolverInterrupted(Exception):
@@ -75,11 +77,15 @@ class SolverConfiguration(BaseModel):
     #: None (the default) integrates cells and medium as one coupled system, which is
     #: exact up to the integrator tolerance. Omitted when unset.
     coupling_step: float | None = Field(default=None, gt=0)
+    #: Unit-population runs: record every completed sojourn (unit, state, entry and exit
+    #: times, next state) plus the sojourns still in progress at the end (censored).
+    #: Omitted when unset.
+    record_sojourns: bool | None = None
 
     @model_serializer(mode="wrap")
     def _omit_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
         data = handler(self)
-        for name in ("max_agents", "snapshot_every", "coupling_step"):
+        for name in ("max_agents", "snapshot_every", "coupling_step", "record_sojourns"):
             if getattr(self, name) is None:
                 data.pop(name, None)
         return data
@@ -110,6 +116,8 @@ class SolverConfiguration(BaseModel):
             raise ValueError("more than one million observations requested")
         if self.coupling_step is not None and self.kind is not SolverKind.AGENT_BASED:
             raise ValueError("coupling_step applies to agent-based (cell population) runs only")
+        if self.record_sojourns is not None and self.kind is not SolverKind.UNIT_EVENTS:
+            raise ValueError("record_sojourns applies to unit-population runs only")
         return self
 
     @property
@@ -162,4 +170,4 @@ def get_solver(kind: SolverKind) -> SimulationSolver:
         return ODESolver()
     if kind is SolverKind.STOCHASTIC_SSA:
         return GillespieSolver()
-    raise SolverError(f"solver '{kind.value}' runs cell populations, not molecular models")
+    raise SolverError(f"solver '{kind.value}' runs cell or unit populations, not molecular models")

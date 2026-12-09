@@ -53,7 +53,9 @@ class SensitivityEntry(BaseModel):
 #: Default relative steps: deterministic models vs stochastic (discrete-event) models.
 DETERMINISTIC_STEP = 1e-3
 STOCHASTIC_STEP = 0.05
-STOCHASTIC_REPRESENTATIONS = frozenset({Representation.COUNT, Representation.CELL_POPULATION})
+STOCHASTIC_REPRESENTATIONS = frozenset(
+    {Representation.COUNT, Representation.CELL_POPULATION, Representation.UNIT_POPULATION}
+)
 
 
 class SensitivityReport(BaseModel):
