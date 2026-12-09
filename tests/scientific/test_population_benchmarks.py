@@ -727,7 +727,5 @@ def test_deterministic_decay_matches_stochastic_ensemble_mean() -> None:
     standard_error = expected_sd / math.sqrt(replicates)
 
     np.testing.assert_allclose(ode_result.times, np.arange(0.0, t_end + 0.1, 0.2))
-    np.testing.assert_allclose(
-        ode_result.series("A"), survival, rtol=1e-7
-    )
+    np.testing.assert_allclose(ode_result.series("A"), survival, rtol=1e-7)
     assert np.all(np.abs(ensemble.mean(axis=0) - expected) < 5.0 * standard_error + 1.0)
