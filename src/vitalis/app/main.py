@@ -348,6 +348,50 @@ def cmd_sensitivity(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_import_sbml(args: argparse.Namespace) -> int:
+    from vitalis.application.projects import Project
+    from vitalis.interop.sbml import import_sbml
+
+    report = import_sbml(Path(args.file), name=args.name)
+    for issue in report.issues:
+        if args.verbose or issue.severity != "info":
+            print(f"  {issue}")
+    if not report.ok or report.model is None:
+        print(f"import failed: {len(report.errors)} error(s); nothing was saved")
+        return 1
+    model = report.model
+    print(
+        f"imported '{model.name}': {len(report.species)} species, "
+        f"{len(model.bindings)} mechanism bindings, concentrations in "
+        f"{report.concentration_unit}"
+    )
+    if args.project is not None:
+        with Project.open(args.project) as project:
+            project.save_model(model)
+        print(f"saved as model {model.id} v{model.version}")
+    return 0
+
+
+def cmd_export_sbml(args: argparse.Namespace) -> int:
+    from vitalis.application.projects import Project
+    from vitalis.interop.sbml import export_sbml
+
+    with Project.open(args.project) as project:
+        model = project.load_model(_find_model(project, args.model), args.version)
+    result = export_sbml(model, volume_litre=args.volume)
+    for issue in result.issues:
+        print(f"  {issue}")
+    if not result.ok:
+        print(f"export failed: {len(result.errors)} error(s); nothing was written")
+        return 1
+    Path(args.output).write_text(result.sbml)
+    print(
+        f"wrote {args.output}: SBML L3V2, {len(result.species)} species, "
+        f"{len(result.reactions)} reactions"
+    )
+    return 0
+
+
 def cmd_gui(args: argparse.Namespace) -> int:
     from vitalis.ui.app import run_gui
 
@@ -446,6 +490,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="replicates for stochastic models (default: the experiment's replicates)",
     )
     se.set_defaults(func=cmd_sensitivity)
+
+    isb = sub.add_parser(
+        "import-sbml", help="import an SBML model (needs the 'sbml' extra); reports issues"
+    )
+    isb.add_argument("file", type=Path, help="SBML file (Level 2 or 3 core)")
+    isb.add_argument("project", type=Path, nargs="?", help="save the model into this project")
+    isb.add_argument("--name", help="model name (default: the SBML model's name)")
+    isb.set_defaults(func=cmd_import_sbml)
+
+    esb = sub.add_parser("export-sbml", help="export a saved model as SBML Level 3 Version 2")
+    esb.add_argument("project", type=Path)
+    esb.add_argument("model", help="model id, id prefix or name")
+    esb.add_argument("output", type=Path, help="SBML file to write")
+    esb.add_argument("--version", type=int, default=None, help="default: the latest version")
+    esb.add_argument(
+        "--volume", type=float, default=1.0, help="compartment volume in litres (default 1)"
+    )
+    esb.set_defaults(func=cmd_export_sbml)
 
     g = sub.add_parser("gui", help="open the desktop application")
     g.add_argument("project", type=Path, nargs="?")
