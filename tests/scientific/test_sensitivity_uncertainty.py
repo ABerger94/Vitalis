@@ -8,6 +8,7 @@ independent batches of replicates, including when the baseline itself is noisy.
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -134,7 +135,7 @@ def test_deterministic_sensitivity_finite_difference_bias_converges_quadraticall
         assert entry.normalized_se is None
         errors.append(abs(entry.normalized - (-k * t_end)))
 
-    assert all(larger > smaller for larger, smaller in zip(errors, errors[1:]))
+    assert all(larger > smaller for larger, smaller in pairwise(errors))
     assert errors[0] / errors[1] == pytest.approx(4.0, rel=0.03)
     assert errors[1] / errors[2] == pytest.approx(4.0, rel=0.03)
     assert errors[2] / errors[3] == pytest.approx(4.0, rel=0.04)

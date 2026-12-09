@@ -339,9 +339,7 @@ def test_gene_regulation_protects_population_from_toxin(
         for replicate in range(replicates):
             # Disjoint seed ranges make the groups independent rather than falsely paired.
             seed = 10_000 + arm_index * replicates + replicate
-            result = create_simulation(
-                compiled, config, seed=seed, interventions=(shock,)
-            ).run()
+            result = create_simulation(compiled, config, seed=seed, interventions=(shock,)).run()
             assert result.status is SimulationStatus.COMPLETED, result.validation
             for metric in metrics:
                 observations[condition][metric].append(result.final(metric))
@@ -353,9 +351,7 @@ def test_gene_regulation_protects_population_from_toxin(
         margin = float(student_t.ppf(0.975, sample.size - 1) * sd / math.sqrt(sample.size))
         return mean, sd, mean - margin, mean + margin
 
-    def welch_difference_ci(
-        first: list[float], second: list[float]
-    ) -> tuple[float, float, float]:
+    def welch_difference_ci(first: list[float], second: list[float]) -> tuple[float, float, float]:
         """95% CI for mean(first) - mean(second), without assuming equal variances."""
         a, b = np.asarray(first, dtype=float), np.asarray(second, dtype=float)
         va, vb = float(a.var(ddof=1)), float(b.var(ddof=1))
@@ -365,9 +361,7 @@ def test_gene_regulation_protects_population_from_toxin(
             # Both groups are constant: the observed difference has no estimated
             # sampling uncertainty, so its interval collapses to that difference.
             return difference, difference, difference
-        degrees = se2**2 / (
-            (va / a.size) ** 2 / (a.size - 1) + (vb / b.size) ** 2 / (b.size - 1)
-        )
+        degrees = se2**2 / ((va / a.size) ** 2 / (a.size - 1) + (vb / b.size) ** 2 / (b.size - 1))
         margin = float(student_t.ppf(0.975, degrees) * math.sqrt(se2))
         return difference, difference - margin, difference + margin
 
@@ -437,16 +431,15 @@ def test_snapshots_of_an_extinct_population_are_empty() -> None:
     assert agents.cells_at(0.0)["cell_id"].size == 20
 
 
-
 def test_zero_division_threshold_is_rejected_during_compilation() -> None:
     model = growth_model(5, 50.0, 0.3, threshold=0.0)
-    with pytest.raises(ModelValidationError, match="volume_threshold.*strictly positive"):
+    with pytest.raises(ModelValidationError, match=r"volume_threshold.*strictly positive"):
         compile_for(model, default_registry(), Representation.CELL_POPULATION)
 
 
 def test_zero_substrate_saturation_constant_is_rejected_during_compilation() -> None:
     model = uptake_model()
-    with pytest.raises(ModelValidationError, match="ks.*strictly positive"):
+    with pytest.raises(ModelValidationError, match=r"ks.*strictly positive"):
         compile_for(
             model,
             default_registry(),
@@ -477,9 +470,7 @@ def test_dynamic_bridge_outputs_must_respect_target_parameter_domain(
         seed=1,
     )
     bridge = next(b for b in compiled.bridges if b.target_parameter == "mu_max")
-    object.__setattr__(
-        bridge, "mapping", lambda x: np.full(np.asarray(x).shape, invalid_value)
-    )
+    object.__setattr__(bridge, "mapping", lambda x: np.full(np.asarray(x).shape, invalid_value))
     result = simulation.run()
     assert result.status is SimulationStatus.FAILED
     assert "invalid runtime parameter or bridge" in str(result.validation)
@@ -488,7 +479,7 @@ def test_dynamic_bridge_outputs_must_respect_target_parameter_domain(
 
 def test_zero_uptake_saturation_constant_is_rejected_during_compilation() -> None:
     model = uptake_model()
-    with pytest.raises(ModelValidationError, match="km.*strictly positive"):
+    with pytest.raises(ModelValidationError, match=r"km.*strictly positive"):
         compile_for(
             model,
             default_registry(),
@@ -568,9 +559,7 @@ def test_michaelis_menten_uptake_matches_analytic_depletion_curve() -> None:
     For dS/dt = -alpha * Vmax * S/(Km + S), integration gives
     Km*ln(S0/S) + (S0-S) = alpha*Vmax*t.
     """
-    model, pop, cell, env = population_scaffold(
-        "mm_reference", environment_volume=Q(0.05, "nL")
-    )
+    model, pop, cell, env = population_scaffold("mm_reference", environment_volume=Q(0.05, "nL"))
     assert env is not None
     external, internal = species(model, env, "Substrate"), species(model, cell, "Internal")
     model.add_binding(
@@ -680,9 +669,7 @@ def test_hill_gene_regulation_matches_analytic_transient_trajectory(mode: str) -
     model, pop, cell, _ = population_scaffold(f"hill_{mode}", environment=None)
     regulator = species(model, cell, "Regulator")
     product = species(model, cell, "Product")
-    model.add_binding(
-        mass_action("regulator degradation", [(regulator, 1)], [], Q(0.4, "1/h"))
-    )
+    model.add_binding(mass_action("regulator degradation", [(regulator, 1)], [], Q(0.4, "1/h")))
     model.add_binding(
         hill_synthesis(
             f"{mode} expression",
@@ -708,12 +695,8 @@ def test_hill_gene_regulation_matches_analytic_transient_trajectory(mode: str) -
         integrated_activation if mode == "activation" else result.times - integrated_activation
     )
     expected = product_0 + 0.2 * result.times + 1.2 * regulated_integral
-    np.testing.assert_allclose(
-        result.series("Product (mean)"), expected, rtol=1e-6, atol=1e-9
-    )
-    np.testing.assert_allclose(
-        result.series("Regulator (mean)"), regulator_t, rtol=1e-6, atol=1e-9
-    )
+    np.testing.assert_allclose(result.series("Product (mean)"), expected, rtol=1e-6, atol=1e-9)
+    np.testing.assert_allclose(result.series("Regulator (mean)"), regulator_t, rtol=1e-6, atol=1e-9)
 
 
 def test_first_order_stochastic_decay_matches_binomial_ensemble() -> None:
@@ -751,7 +734,7 @@ def test_first_order_stochastic_decay_matches_binomial_ensemble() -> None:
     expected_variance = n0 * p * (1.0 - p)
     mean_se = math.sqrt(expected_variance / replicates)
 
-    assert np.all((0 <= survivors) & (survivors <= n0))
+    assert np.all((survivors >= 0) & (survivors <= n0))
     assert abs(float(survivors.mean()) - expected_mean) < 5.0 * mean_se
     # The sample variance of a binomial ensemble is noisy; this deliberately broad
     # tolerance is a guard against a materially mis-scaled propensity, not a precision fit.
@@ -769,8 +752,9 @@ def test_deterministic_decay_matches_stochastic_ensemble_mean() -> None:
 
     A 1 mM solution in a 10 aL reference volume contains
     1e-3 mol/L * 1e-17 L * Avogadro = about 6,022 molecules. The two representations
-    therefore use matched initial conditions after converting concentration to count; the deterministic curve is compared with the
-    replicated SSA mean using the exact binomial standard error at each observation.
+    therefore use matched initial conditions after converting concentration to count; the
+    deterministic curve is compared with the replicated SSA mean using the exact binomial
+    standard error at each observation.
     """
     n0, rate, t_end, replicates = 6022, 0.5, 4.0, 80
 
@@ -779,9 +763,7 @@ def test_deterministic_decay_matches_stochastic_ensemble_mean() -> None:
         substrate = model.graph.add_entity(
             BiologicalEntity(entity_type=EntityType.METABOLITE, name="A")
         )
-        model.add_binding(
-            mass_action("A degradation", [(substrate, 1)], [], Q(rate, "1/h"))
-        )
+        model.add_binding(mass_action("A degradation", [(substrate, 1)], [], Q(rate, "1/h")))
         model.set_initial(substrate.id, initial)
         return model
 

@@ -307,7 +307,9 @@ class PopulationSimulation:
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         m = self.model
         if not np.all(np.isfinite(X)) or not np.all(np.isfinite(env)):
-            raise SolverError("population state contains non-finite values before derivative evaluation")
+            raise SolverError(
+                "population state contains non-finite values before derivative evaluation"
+            )
         if X.shape[0] and np.any(X[:, m.volume_index] <= 0):
             raise SolverError("cell volume must remain strictly positive")
         if m.env_variables and (not np.isfinite(m.env_volume) or m.env_volume <= 0):
@@ -727,14 +729,20 @@ class PopulationSimulation:
                 if not np.all(np.isfinite(z)):
                     raise SolverError(f"integrator state contains non-finite values at t={t_:g} s")
                 X, H, env = self._unpack(z, n)
-                if not np.all(np.isfinite(X)) or not np.all(np.isfinite(env)) or not np.all(np.isfinite(H)):
+                if (
+                    not np.all(np.isfinite(X))
+                    or not np.all(np.isfinite(env))
+                    or not np.all(np.isfinite(H))
+                ):
                     raise SolverError(f"unpacked state contains non-finite values at t={t_:g} s")
                 if n and np.any(X[:, self.model.volume_index] <= 0):
                     raise SolverError(f"cell volume became non-positive at t={t_:g} s")
                 try:
                     dX, dH, denv = self._derivatives(X, env)
                 except ValueError as exc:
-                    raise SolverError(f"invalid runtime parameter or bridge at t={t_:g} s: {exc}") from exc
+                    raise SolverError(
+                        f"invalid runtime parameter or bridge at t={t_:g} s: {exc}"
+                    ) from exc
                 packed = np.concatenate(
                     [(dX / self._cell_scale).ravel(), dH, denv / self._env_scale]
                 )

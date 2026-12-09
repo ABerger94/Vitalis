@@ -421,6 +421,9 @@ def compile_population_model(
                 idx,
                 CompiledMapping(br.mapping),
                 placeholder.unit,
+                pdef,
+                None if pdef.lower_bound is None else pdef.lower_bound * unit_factor,
+                None if pdef.upper_bound is None else pdef.upper_bound * unit_factor,
             )
         )
         for ev in br.evidence_ids:
