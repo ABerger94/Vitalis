@@ -27,6 +27,17 @@ value in force is the base value with the one active sustained intervention appl
 the order of a start and an end at the same instant cannot change it; instantaneous
 interventions change the base value. A resumed run rebuilds the active set from the
 pending events.
+
+Unit variables (milestone A3, decision D6): every unit carries its own values of the
+numeric variables of the unit and its compartments. They change only when the unit
+takes a transition (the transition's ``updates``, clipped to each variable's valid
+range), so a unit's hazards stay piecewise constant in time. Bridged parameters are
+read from the unit's values (``per_individual``) or from shared environment variables
+(``shared``), which interventions can change like parameters, with the same D3 rules.
+Threshold transitions fire as soon as their condition holds, before any hazard-driven
+exit of the same state; fixed-duration transitions fire at exactly their duration.
+Models without unit variables, environment variables, bridges or these transitions
+run exactly as before: the same random draws in the same order, the same outputs.
 """
 
 from __future__ import annotations
@@ -86,6 +97,8 @@ class Units:
     E: np.ndarray  # Exp(1) threshold drawn on entry
     counts: np.ndarray  # int64 (n_units, n_events): events each unit has had
     sojourns: list[list[Any]] = field(default_factory=list)
+    #: (n_units, n_variables) SI values of the unit variables (A3).
+    vars: np.ndarray = field(default_factory=lambda: np.zeros((0, 0)))
 
     @property
     def n(self) -> int:
@@ -100,10 +113,11 @@ class Units:
             self.E.copy(),
             self.counts.copy(),
             [list(s) for s in self.sojourns],
+            self.vars.copy(),
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d = {
             "state": self.state.tolist(),
             "entry": encode_array(self.entry),
             "acc": encode_array(self.acc),
@@ -112,11 +126,21 @@ class Units:
             "counts": self.counts.tolist(),
             "sojourns": [list(s) for s in self.sojourns],
         }
+        if self.vars.size or (self.vars.ndim == 2 and self.vars.shape[1]):
+            d["vars"] = encode_array(self.vars.ravel())
+            d["n_vars"] = int(self.vars.shape[1])
+        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any], n_events: int) -> Units:
         state = np.array(d["state"], dtype=np.int64)
         counts = np.array(d["counts"], dtype=np.int64).reshape(state.size, n_events)
+        n_vars = int(d.get("n_vars", 0))
+        values = (
+            decode_array(d["vars"]).reshape(state.size, n_vars)
+            if n_vars
+            else np.zeros((state.size, 0))
+        )
         return cls(
             state,
             decode_array(d["entry"]),
@@ -125,6 +149,7 @@ class Units:
             decode_array(d["E"]),
             counts,
             [list(s) for s in d["sojourns"]],
+            values,
         )
 
 
@@ -132,8 +157,8 @@ class _Observations:
     def __init__(self) -> None:
         self.times: list[float] = []  # configuration time unit
         self.rows: list[np.ndarray] = []
-        #: (t_cfg, state, age_s, counts) per snapshot
-        self.snapshots: list[tuple[float, np.ndarray, np.ndarray, np.ndarray]] = []
+        #: (t_cfg, state, age_s, counts, unit variables SI) per snapshot
+        self.snapshots: list[tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
 
     def copy(self) -> _Observations:
         o = _Observations()
@@ -164,8 +189,30 @@ class UnitSimulation:
         self.stats: dict[str, int | float] = {"transitions": 0, "rounds": 0, "root_solves": 0}
         self._events = model.events
         self._event_index = {e: i for i, e in enumerate(self._events)}
-        self._exits = [model.exits(s) for s in range(len(model.states))]
+        #: Hazard-driven exits per state (threshold exits are kept apart).
+        self._exits = [
+            tuple(k for k in model.exits(s) if model.transitions[k].mechanism.timing == "hazard")
+            for s in range(len(model.states))
+        ]
+        self._thresholds = [
+            tuple(k for k in model.exits(s) if model.transitions[k].mechanism.timing == "threshold")
+            for s in range(len(model.states))
+        ]
         self._competing = any(len(x) > 1 for x in self._exits)
+        self._bridged = [model.bridged(k) for k in range(len(model.transitions))]
+        self._has_updates = any(tr.updates for tr in model.transitions)
+        if self._has_updates:
+            self.stats["clipped_updates"] = 0
+        #: Shared environment values (SI): base values and the values in force.
+        self._env_base = [v.initial_si for v in model.environment]
+        self._env = list(self._env_base)
+        n_vars = len(model.variables)
+        self._var_lo = np.array(
+            [-np.inf if v.lower_si is None else v.lower_si for v in model.variables]
+        ).reshape(n_vars)
+        self._var_hi = np.array(
+            [np.inf if v.upper_si is None else v.upper_si for v in model.variables]
+        ).reshape(n_vars)
         #: Base parameter values (SI) per transition; interventions change these.
         self._base: list[dict[str, float]] = []
         for tr in model.transitions:
@@ -202,49 +249,121 @@ class UnitSimulation:
             )
             for e in self._events
         ]
+        out += [
+            StateVariable(
+                f"{pop}:mean:{v.entity_id}:{v.variable}",
+                v.entity_id,
+                f"mean:{v.variable}",
+                f"{m.population_name}.{v.label} (mean)",
+                v.unit,
+                v.factor,
+            )
+            for v in m.variables
+        ]
+        out += [
+            StateVariable(
+                f"{v.entity_id}:{v.variable}", v.entity_id, v.variable, v.label, v.unit, v.factor
+            )
+            for v in m.environment
+        ]
         return tuple(out)
 
     def _row(self, u: Units) -> np.ndarray:
         n_states = len(self.model.states)
         per_state = np.bincount(u.state, minlength=n_states).astype(float)
         events = u.counts.sum(axis=0).astype(float) if u.n else np.zeros(len(self._events))
-        return np.concatenate([per_state, events])
+        if not self.model.variables and not self.model.environment:
+            return np.concatenate([per_state, events])
+        means = u.vars.mean(axis=0) if u.n else np.full(len(self.model.variables), np.nan)
+        return np.concatenate([per_state, events, means, np.array(self._env, dtype=float)])
+
+    # -- parameters -------------------------------------------------------------------------
+    def _p(self, k: int, u: Units | None = None, rows: np.ndarray | None = None) -> Any:
+        """Parameter values of transition ``k`` for units ``rows``: the values in force,
+        with bridged parameters read from each unit's variables or the environment."""
+        bridges = self._bridged[k]
+        if not bridges:
+            return self._params[k]
+        p: dict[str, Any] = dict(self._params[k])
+        for b in bridges:
+            if b.shared:
+                x = np.array([self._env[b.source]])
+            else:
+                assert u is not None and rows is not None
+                x = u.vars[rows, b.source]
+            y = b.mapping(x)
+            lo = b.lower_si if b.lower_si is not None else (0.0 if b.non_negative else None)
+            if lo is not None or b.upper_si is not None:
+                y = np.clip(y, lo, b.upper_si)
+            p[b.parameter] = float(y[0]) if b.shared else y
+        return p
+
+    def _met(self, s: int, u: Units, rows: np.ndarray) -> np.ndarray:
+        """Index of the first threshold exit of state ``s`` each unit meets (-1: none)."""
+        pick = np.full(rows.size, -1, dtype=np.int64)
+        for k in reversed(self._thresholds[s]):
+            tr = self.model.transitions[k]
+            assert tr.watch is not None
+            met = tr.mechanism.met(u.vars[rows, tr.watch], self._p(k, u, rows))
+            pick = np.where(met, k, pick)
+        return pick
 
     # -- hazards ----------------------------------------------------------------------------
-    def _total_H(self, state: int, age: np.ndarray) -> np.ndarray:
+    def _total_H(
+        self, state: int, age: np.ndarray, u: Units | None = None, rows: np.ndarray | None = None
+    ) -> np.ndarray:
         total = np.zeros_like(age, dtype=float)
         for k in self._exits[state]:
             tr = self.model.transitions[k]
-            total = total + tr.mechanism.cumulative_hazard(age, self._params[k])
+            total = total + tr.mechanism.cumulative_hazard(age, self._p(k, u, rows))
         return total
 
-    def _next_times(self, u: Units, rows: np.ndarray | None = None) -> np.ndarray:
+    def _next_times(
+        self, u: Units, rows: np.ndarray | None = None, now: float = -math.inf
+    ) -> np.ndarray:
         """Absolute SI time of each unit's next transition (inf: never)."""
         idx = np.arange(u.n) if rows is None else rows
         out = np.full(idx.size, np.inf)
         states = u.state[idx]
         for s in np.unique(states):
             exits = self._exits[int(s)]
-            if not exits:
+            thresholds = self._thresholds[int(s)]
+            if not exits and not thresholds:
                 continue
             sel = np.flatnonzero(states == s)
             rows_s = idx[sel]
             acc_age = u.acc_age[rows_s]
-            target = u.E[rows_s] - u.acc[rows_s] + self._total_H(int(s), acc_age)
-            if len(exits) == 1:
-                k = exits[0]
-                tr = self.model.transitions[k]
-                age = tr.mechanism.age_at(target, self._params[k])
-            else:
-                age = self._solve_competing(int(s), acc_age, target)
-            out[sel] = u.entry[rows_s] + np.maximum(age, acc_age)
+            if exits:
+                target = u.E[rows_s] - u.acc[rows_s] + self._total_H(int(s), acc_age, u, rows_s)
+                if len(exits) == 1:
+                    k = exits[0]
+                    tr = self.model.transitions[k]
+                    age = tr.mechanism.age_at(target, self._p(k, u, rows_s))
+                else:
+                    age = self._solve_competing(int(s), acc_age, target, u, rows_s)
+                out[sel] = u.entry[rows_s] + np.maximum(age, acc_age)
+            if thresholds:
+                met = self._met(int(s), u, rows_s) >= 0
+                if met.any():
+                    at = np.maximum(u.entry[rows_s] + acc_age, now)
+                    out[sel] = np.where(met, at, out[sel])
         return out
 
-    def _solve_competing(self, state: int, lo: np.ndarray, target: np.ndarray) -> np.ndarray:
+    def _solve_competing(
+        self,
+        state: int,
+        lo: np.ndarray,
+        target: np.ndarray,
+        u: Units | None = None,
+        rows: np.ndarray | None = None,
+    ) -> np.ndarray:
         exits = self._exits[state]
         his = np.min(
             np.vstack(
-                [self.model.transitions[k].mechanism.age_at(target, self._params[k]) for k in exits]
+                [
+                    self.model.transitions[k].mechanism.age_at(target, self._p(k, u, rows))
+                    for k in exits
+                ]
             ),
             axis=0,
         )
@@ -258,8 +377,10 @@ class UnitSimulation:
                 ages[i] = a0
                 continue
 
-            def f(a: float, tgt: float = tgt) -> float:
-                return float(self._total_H(state, np.array([a]))[0]) - tgt
+            row = None if rows is None else rows[i : i + 1]
+
+            def f(a: float, tgt: float = tgt, row: np.ndarray | None = row) -> float:
+                return float(self._total_H(state, np.array([a]), u, row)[0]) - tgt
 
             if f(a0) >= 0:
                 ages[i] = a0
@@ -279,7 +400,9 @@ class UnitSimulation:
             if rows.size == 0:
                 continue
             age = np.maximum(t - u.entry[rows], u.acc_age[rows])
-            u.acc[rows] += self._total_H(s, age) - self._total_H(s, u.acc_age[rows])
+            u.acc[rows] += self._total_H(s, age, u, rows) - self._total_H(
+                s, u.acc_age[rows], u, rows
+            )
             u.acc_age[rows] = age
 
     # -- initial state -------------------------------------------------------------------
@@ -293,6 +416,7 @@ class UnitSimulation:
             acc_age=np.zeros(n),
             E=np.zeros(n),
             counts=np.zeros((n, len(self._events)), dtype=np.int64),
+            vars=np.tile(np.array([v.initial_si for v in m.variables], dtype=float), (n, 1)),
         )
         if m.initial_state != STATIONARY:
             u.state[:] = m.states.index(m.initial_state)
@@ -306,11 +430,11 @@ class UnitSimulation:
                 continue
             k = self._exits[s][0]
             tr = m.transitions[k]
-            biased = tr.mechanism.length_biased(rng, rows.size, self._params[k])
+            biased = tr.mechanism.length_biased(rng, rows.size, self._p(k, u, rows))
             age = rng.random(rows.size) * biased
             u.entry[rows] = -age
             # Conditioned on having survived to ``age``: threshold = H(age) + Exp(1).
-            u.E[rows] = self._total_H(s, age) + rng.standard_exponential(rows.size)
+            u.E[rows] = self._total_H(s, age, u, rows) + rng.standard_exponential(rows.size)
         return u
 
     # -- transitions -----------------------------------------------------------------------
@@ -328,15 +452,20 @@ class UnitSimulation:
             exits = self._exits[int(s)]
             if len(exits) == 1:
                 chosen[sel] = exits[0]
-                continue
-            r = rows[sel]
-            age = times[sel] - u.entry[r]
-            h = np.vstack([m.transitions[k].mechanism.hazard(age, self._params[k]) for k in exits])
-            total = h.sum(axis=0)
-            cum = np.cumsum(h, axis=0) / np.where(total > 0, total, 1.0)
-            assert draws is not None
-            pick = (draws[sel][None, :] >= cum).sum(axis=0)
-            chosen[sel] = np.asarray(exits)[np.minimum(pick, len(exits) - 1)]
+            elif len(exits) > 1:
+                r = rows[sel]
+                age = times[sel] - u.entry[r]
+                h = np.vstack(
+                    [m.transitions[k].mechanism.hazard(age, self._p(k, u, r)) for k in exits]
+                )
+                total = h.sum(axis=0)
+                cum = np.cumsum(h, axis=0) / np.where(total > 0, total, 1.0)
+                assert draws is not None
+                pick = (draws[sel][None, :] >= cum).sum(axis=0)
+                chosen[sel] = np.asarray(exits)[np.minimum(pick, len(exits) - 1)]
+            if self._thresholds[int(s)]:
+                met = self._met(int(s), u, rows[sel])
+                chosen[sel] = np.where(met >= 0, met, chosen[sel])
         targets = np.array([m.transitions[k].target for k in chosen], dtype=np.int64)
         for k in np.unique(chosen):
             ev = m.transitions[int(k)].event
@@ -355,6 +484,8 @@ class UnitSimulation:
                         int(u.entry[r] < 0),
                     ]
                 )
+        if self._has_updates:
+            self._update(u, rows, chosen)
         u.state[rows] = targets
         u.entry[rows] = times
         u.acc[rows] = 0.0
@@ -363,6 +494,28 @@ class UnitSimulation:
         self.stats["transitions"] = int(self.stats["transitions"]) + int(rows.size)
         if int(self.stats["transitions"]) > self.configuration.max_events:
             raise SolverError(f"exceeded max_events={self.configuration.max_events}")
+
+    def _update(self, u: Units, rows: np.ndarray, chosen: np.ndarray) -> None:
+        """Apply the updates of the transitions just taken, clipped to valid ranges."""
+        for k in np.unique(chosen):
+            updates = self.model.transitions[int(k)].updates
+            if not updates:
+                continue
+            r = rows[chosen == k]
+            for up in updates:
+                j = up.variable
+                x = u.vars[r, j]
+                if up.operation == "set":
+                    new = np.full(r.size, up.value_si)
+                elif up.operation == "add":
+                    new = x + up.value_si
+                else:
+                    new = x * up.value_si
+                clipped = np.clip(new, self._var_lo[j], self._var_hi[j])
+                self.stats["clipped_updates"] = int(self.stats["clipped_updates"]) + int(
+                    np.count_nonzero(clipped != new)
+                )
+                u.vars[r, j] = clipped
 
     def _advance(self, u: Units, T: np.ndarray, until: float, rng: np.random.Generator) -> None:
         """Fire every transition due at or before ``until`` (updates ``T`` in place)."""
@@ -380,44 +533,94 @@ class UnitSimulation:
     def _compile_interventions(self, report: ValidationReport) -> list[ScheduledEvent]:
         events: list[ScheduledEvent] = []
         windows: dict[tuple[int, str], list[tuple[float, float, str]]] = {}
+        m = self.model
+        bridged = {(b.transition, b.parameter) for b in m.bridges}
         for seq, iv in enumerate(self.interventions):
             ref = iv.describe()
-            try:
-                k, name = self.model.resolve_parameter(iv.target)
-            except KeyError as exc:
-                report.error(
-                    "intervention.unknown_target",
-                    f"unit-population interventions target a transition parameter "
-                    f"('<binding>.<parameter>'): {exc}",
-                    ref,
-                )
-                continue
-            tr = self.model.transitions[k]
-            pdef = tr.mechanism.contract.parameter(name)
-            assert pdef is not None
-            if iv.operation.value == "multiply":
-                value_si = iv.value.value
+            env: int | None = None
+            if m.environment:
+                try:
+                    env = m.resolve_environment(iv.target)
+                except KeyError:
+                    env = None
+            if env is not None:
+                var = m.environment[env]
+                if iv.operation.value == "multiply":
+                    value_si = iv.value.value
+                else:
+                    try:
+                        value_si = iv.value.to(var.unit).value * var.factor
+                    except Exception as exc:
+                        report.error(
+                            "units.incompatible", f"intervention on '{iv.target}': {exc}", ref
+                        )
+                        continue
+                slot = (-1 - env, var.variable)
+                payload: dict[str, Any] = {
+                    "transition": -1,
+                    "environment": env,
+                    "parameter": var.variable,
+                    "target": var.label,
+                }
             else:
                 try:
-                    unit = pdef.unit or "1"
-                    value_si = iv.value.to(unit).value * parse_unit(unit).factor
-                except Exception as exc:
-                    report.error("units.incompatible", f"intervention on '{iv.target}': {exc}", ref)
+                    k, name = m.resolve_parameter(iv.target)
+                except KeyError as exc:
+                    where = (
+                        " or an environment variable ('<entity>:<variable>')"
+                        if m.environment
+                        else ""
+                    )
+                    report.error(
+                        "intervention.unknown_target",
+                        f"unit-population interventions target a transition parameter "
+                        f"('<binding>.<parameter>'){where}: {exc}",
+                        ref,
+                    )
                     continue
+                tr = m.transitions[k]
+                if (k, name) in bridged:
+                    report.error(
+                        "intervention.bridged_target",
+                        f"'{tr.binding_ref}.{name}' is supplied by a scale bridge; intervene on "
+                        "the bridge's source instead",
+                        ref,
+                    )
+                    continue
+                pdef = tr.mechanism.contract.parameter(name)
+                assert pdef is not None
+                if iv.operation.value == "multiply":
+                    value_si = iv.value.value
+                else:
+                    try:
+                        unit = pdef.unit or "1"
+                        if pdef.unit is None and tr.watch is not None:
+                            unit = m.variables[tr.watch].unit
+                        value_si = iv.value.to(unit).value * parse_unit(unit).factor
+                    except Exception as exc:
+                        report.error(
+                            "units.incompatible", f"intervention on '{iv.target}': {exc}", ref
+                        )
+                        continue
+                slot = (k, name)
+                payload = {
+                    "transition": k,
+                    "parameter": name,
+                    "target": f"{tr.binding_ref}.{name}",
+                }
             start = iv.time.to_si()
             end = iv.until.to_si() if iv.until is not None else None
             if end is not None:
-                windows.setdefault((k, name), []).append((start, end, ref))
-            payload = {
-                "transition": k,
-                "parameter": name,
-                "target": f"{tr.binding_ref}.{name}",
-                "operation": iv.operation.value,
-                "value_si": value_si,
-                "description": ref,
-                "sustained": end is not None,
-                "sequence": seq,
-            }
+                windows.setdefault(slot, []).append((start, end, ref))
+            payload.update(
+                {
+                    "operation": iv.operation.value,
+                    "value_si": value_si,
+                    "description": ref,
+                    "sustained": end is not None,
+                    "sequence": seq,
+                }
+            )
             events.append(
                 ScheduledEvent(
                     time=start, priority=0, sequence=2 * seq, kind="intervention", payload=payload
@@ -435,25 +638,57 @@ class UnitSimulation:
                 )
         for (k, name), spans in windows.items():
             spans.sort()
+            target = (
+                m.environment[-1 - k].label if k < 0 else f"{m.transitions[k].binding_ref}.{name}"
+            )
             for (_s0, e0, r0), (s1, _e1, r1) in itertools.pairwise(spans):
                 if s1 < e0:
                     report.error(
                         "intervention.overlap",
-                        f"sustained interventions '{r0}' and '{r1}' on "
-                        f"'{self.model.transitions[k].binding_ref}.{name}' overlap; no "
-                        "composition rule is declared for this parameter",
+                        f"sustained interventions '{r0}' and '{r1}' on '{target}' overlap; no "
+                        "composition rule is declared for this target",
                         r1,
                     )
         return events
 
+    @staticmethod
+    def _slot(pl: dict[str, Any]) -> tuple[int, str]:
+        """(transition, parameter) of a parameter payload; (-1 - index, variable) of an
+        environment payload."""
+        if "environment" in pl:
+            return -1 - int(pl["environment"]), str(pl["parameter"])
+        return int(pl["transition"]), str(pl["parameter"])
+
+    def _base_value(self, slot: tuple[int, str]) -> float:
+        k, name = slot
+        return self._env_base[-1 - k] if k < 0 else self._base[k][name]
+
     def _effective(self, k: int, name: str) -> float:
-        base = self._base[k][name]
+        base = self._base_value((k, name))
         for pl in self._sustained.values():
-            if pl["transition"] == k and pl["parameter"] == name:
+            if self._slot(pl) == (k, name):
                 v = float(pl["value_si"])
                 op = pl["operation"]
                 return v if op == "set" else base + v if op == "add" else base * v
         return base
+
+    def _current(self, slot: tuple[int, str]) -> float:
+        k, name = slot
+        return self._env[-1 - k] if k < 0 else self._params[k][name]
+
+    def _set_current(self, slot: tuple[int, str]) -> tuple[float, bool]:
+        """Put the value in force for ``slot``; returns it and whether it was clipped."""
+        k, name = slot
+        raw = self._effective(k, name)
+        if k < 0:
+            var = self.model.environment[-1 - k]
+            value = max(raw, 0.0) if var.non_negative else raw
+            self._env[-1 - k] = value
+        else:
+            pdef = self.model.transitions[k].mechanism.contract.parameter(name)
+            value = max(raw, 0.0) if pdef is None or pdef.non_negative else raw
+            self._params[k][name] = value
+        return value, value != raw
 
     def _apply_interventions(
         self, queue: EventQueue, u: Units, t: float, log_entries: list[dict[str, Any]]
@@ -461,25 +696,37 @@ class UnitSimulation:
         due = queue.pop_due(t, 1e-12 * max(1.0, abs(t)))
         if not due:
             return False
-        changed = {int(e.payload["transition"]) for e in due}
+        changed: set[int] = set()
+        for e in due:
+            k, _ = self._slot(e.payload)
+            if k >= 0:
+                changed.add(k)
+            else:
+                changed.update(
+                    b.transition for b in self.model.bridges if b.shared and b.source == -1 - k
+                )
         self._fold(u, t, changed)
-        entries: list[tuple[int, str, dict[str, Any]]] = []
+        entries: list[tuple[tuple[int, str], dict[str, Any]]] = []
         for event in due:
             pl = event.payload
-            k, name = int(pl["transition"]), str(pl["parameter"])
-            before = self._params[k][name]
+            slot = self._slot(pl)
+            before = self._current(slot)
             if event.kind == "intervention_end":
                 self._sustained.pop(int(pl["sequence"]), None)
             elif pl["sustained"]:
                 self._sustained[int(pl["sequence"])] = pl
             else:
                 v, op = float(pl["value_si"]), pl["operation"]
-                b = self._base[k][name]
-                self._base[k][name] = v if op == "set" else b + v if op == "add" else b * v
+                b = self._base_value(slot)
+                new = v if op == "set" else b + v if op == "add" else b * v
+                k, name = slot
+                if k < 0:
+                    self._env_base[-1 - k] = new
+                else:
+                    self._base[k][name] = new
             entries.append(
                 (
-                    k,
-                    name,
+                    slot,
                     {
                         "time_s": event.time,
                         "kind": event.kind,
@@ -490,21 +737,23 @@ class UnitSimulation:
                 )
             )
         # Values in force once every event due at this instant has been applied (D3).
-        for k, name in {(k, name) for k, name, _ in entries}:
-            self._params[k][name] = max(self._effective(k, name), 0.0)
-        for k, name, entry in entries:
-            raw = self._effective(k, name)
-            entry["after_si"] = self._params[k][name]
-            entry["clipped_to_zero"] = raw < 0
+        clipped = {slot: self._set_current(slot)[1] for slot in {slot for slot, _ in entries}}
+        for slot, entry in entries:
+            entry["after_si"] = self._current(slot)
+            entry["clipped_to_zero"] = clipped[slot]
             log_entries.append(entry)
         for tr_params, tr in zip(self._params, self.model.transitions, strict=True):
             for name, v in tr_params.items():
                 if not math.isfinite(v):
                     raise SolverError(f"parameter '{tr.binding_ref}.{name}' became non-finite")
+        for v, var in zip(self._env, self.model.environment, strict=True):
+            if not math.isfinite(v):
+                raise SolverError(f"environment variable '{var.label}' became non-finite")
         return True
 
     def _restore_interventions(self, queue: EventQueue, events: list[ScheduledEvent]) -> None:
-        """D3: rebuild the active sustained set and the parameters from the pending queue."""
+        """D3: rebuild the active sustained set and the values in force from the pending
+        queue."""
         pending = {(e.kind, e.sequence) for e in queue.pending()}
         self._sustained = {}
         for e in events:
@@ -516,7 +765,9 @@ class UnitSimulation:
                 self._sustained[int(e.payload["sequence"])] = e.payload
         for k, tr_params in enumerate(self._params):
             for name in tr_params:
-                tr_params[name] = max(self._effective(k, name), 0.0)
+                self._set_current((k, name))
+        for i in range(len(self._env)):
+            self._set_current((-1 - i, self.model.environment[i].variable))
 
     # -- run ----------------------------------------------------------------------------------
     def run(
@@ -550,8 +801,11 @@ class UnitSimulation:
             u = Units.from_dict(resume.extra["units"], len(self._events))
             self._base = [dict(p) for p in resume.extra["base_parameters"]]
             self._params = [dict(p) for p in self._base]
+            if self.model.environment:
+                self._env_base = [float(v) for v in resume.extra["environment_base"]]
+                self._env = list(self._env_base)
             self._restore_interventions(queue, events)
-            obs = _restore_observations(resume)
+            obs = _restore_observations(resume, len(self.model.variables))
             event_log = list(resume.event_log)
             self.stats.update(resume.extra.get("stats", {}))
         else:
@@ -581,7 +835,7 @@ class UnitSimulation:
                 seg_end = float(grid[seg_end_k])
                 due = [e for e in queue.times_in(t, seg_end) if e > t + eps]
                 stop = min(due) if due else seg_end
-                T = self._next_times(u)
+                T = self._next_times(u, now=t)
                 while k <= n_total and float(grid[k]) < stop - eps:
                     self._advance(u, T, float(grid[k]), rng)
                     t = float(grid[k])
@@ -662,11 +916,17 @@ class UnitSimulation:
             or (stride is not None and n % stride == 0)
             or abs(t_cfg - end) <= 1e-9 * max(1.0, abs(end))
         ):
-            obs.snapshots.append((t_cfg, u.state.copy(), t_si - u.entry, u.counts.copy()))
+            obs.snapshots.append(
+                (t_cfg, u.state.copy(), t_si - u.entry, u.counts.copy(), u.vars.copy())
+            )
 
     def _validate_final(self, u: Units) -> ValidationReport:
         report = ValidationReport()
-        if not (np.all(np.isfinite(u.entry)) and np.all(np.isfinite(u.acc))):
+        if not (
+            np.all(np.isfinite(u.entry))
+            and np.all(np.isfinite(u.acc))
+            and np.all(np.isfinite(u.vars))
+        ):
             report.error("state.non_finite", "non-finite values in the final unit state")
         n_states = len(self.model.states)
         if u.n and (u.state.min() < 0 or u.state.max() >= n_states):
@@ -691,26 +951,30 @@ class UnitSimulation:
             metadata={"seed": self.seed, "model_hash": self.model.model_hash},
         )
         n_out = len(self.output_variables)
+        extra: dict[str, Any] = {
+            "units": u.to_dict(),
+            "base_parameters": [dict(p) for p in self._base],
+            "stats": dict(self.stats),
+            "snapshots": [
+                {
+                    "time": s[0],
+                    "state": s[1].tolist(),
+                    "age": encode_array(s[2]),
+                    "counts": s[3].tolist(),
+                    **({"vars": encode_array(s[4].ravel())} if s[4].size else {}),
+                }
+                for s in obs.snapshots
+            ],
+        }
+        if self.model.environment:
+            extra["environment_base"] = list(self._env_base)
         return Checkpoint(
             state=state,
             times=np.asarray(obs.times, dtype=float),
             values_si=np.asarray(obs.rows, dtype=float).reshape(len(obs.times), n_out),
             expected_conserved=np.zeros((len(obs.times), 0)),
             event_log=list(event_log),
-            extra={
-                "units": u.to_dict(),
-                "base_parameters": [dict(p) for p in self._base],
-                "stats": dict(self.stats),
-                "snapshots": [
-                    {
-                        "time": s[0],
-                        "state": s[1].tolist(),
-                        "age": encode_array(s[2]),
-                        "counts": s[3].tolist(),
-                    }
-                    for s in obs.snapshots
-                ],
-            },
+            extra=extra,
         )
 
     def _result(
@@ -725,6 +989,8 @@ class UnitSimulation:
         m = self.model
         n_out = len(self.output_variables)
         values = np.asarray(obs.rows, dtype=float).reshape(len(obs.times), n_out)
+        if m.variables or m.environment:
+            values = values / np.array([v.si_factor for v in self.output_variables])
         metadata: dict[str, Any] = {
             "model_id": str(m.model_id),
             "model_version": m.model_version,
@@ -736,7 +1002,7 @@ class UnitSimulation:
             "lifecycle": [(s.value, ts.isoformat(), r) for s, ts, r in self.lifecycle.history],
             "events": event_log,
             "integration_segment_observations": SEGMENT_OBSERVATIONS,
-            "assumptions": list(REPRESENTATION_ASSUMPTIONS),
+            "assumptions": list(REPRESENTATION_ASSUMPTIONS) + self._extra_assumptions(),
             "unit_population": {
                 "unit": m.unit_name,
                 "variable": m.variable,
@@ -762,6 +1028,7 @@ class UnitSimulation:
                 },
             },
         }
+        self._describe_typed_state(metadata)
         if resumed_from is not None:
             metadata["resumed_from_s"] = resumed_from
         return SimulationResult(
@@ -776,6 +1043,82 @@ class UnitSimulation:
             metadata=metadata,
             agents=self._agent_data(obs, final),
         )
+
+    def _extra_assumptions(self) -> list[str]:
+        m = self.model
+        out: list[str] = []
+        if m.variables:
+            out.append(
+                "Each unit's numeric variables change only when it takes a transition "
+                "(declared updates); there is no continuous dynamics within a state."
+            )
+        if self._has_updates:
+            out.append("Updated values are clipped to each variable's valid range.")
+        if m.bridges:
+            out.append(
+                "Bridged parameters follow their source without delay and are clipped to "
+                "the parameter's declared bounds (and to zero when non-negative)."
+            )
+        if m.environment:
+            out.append(
+                "Environment variables are shared by all units and constant except when an "
+                "intervention changes them."
+            )
+        if any(tr.mechanism.timing == "threshold" for tr in m.transitions):
+            out.append("Threshold exits fire at once and take precedence over hazard exits.")
+        return out
+
+    def _describe_typed_state(self, metadata: dict[str, Any]) -> None:
+        """A3 additions to the metadata; nothing is added for models without them."""
+        m = self.model
+        up = metadata["unit_population"]
+        if m.variables:
+            up["variables"] = [
+                {
+                    "entity": v.entity_name,
+                    "variable": v.variable,
+                    "kind": v.kind.value,
+                    "unit": v.unit,
+                    "initial": v.initial_si / v.factor,
+                    "lower": None if v.lower_si is None else v.lower_si / v.factor,
+                    "upper": None if v.upper_si is None else v.upper_si / v.factor,
+                }
+                for v in m.variables
+            ]
+            for entry, tr in zip(up["transitions"], m.transitions, strict=True):
+                if tr.updates:
+                    entry["updates"] = [
+                        {
+                            "name": u.name,
+                            "variable": m.variables[u.variable].label,
+                            "operation": u.operation,
+                            "value": u.value_si
+                            if u.operation == "multiply"
+                            else u.value_si / m.variables[u.variable].factor,
+                        }
+                        for u in tr.updates
+                    ]
+                if tr.watch is not None:
+                    entry["watch"] = m.variables[tr.watch].label
+        if m.environment:
+            up["environment"] = [
+                {"variable": v.label, "unit": v.unit, "initial": v.initial_si / v.factor}
+                for v in m.environment
+            ]
+        if m.bridges:
+            up["bridges"] = [
+                {
+                    "label": b.bridge.label,
+                    "target": f"{m.transitions[b.transition].binding_ref}.{b.parameter}",
+                    "source": (
+                        m.environment[b.source] if b.shared else m.variables[b.source]
+                    ).label,
+                    "aggregation": b.bridge.aggregation.value,
+                    "mapping": b.bridge.mapping.describe(),
+                    "validation_status": b.bridge.validation_status.value,
+                }
+                for b in m.bridges
+            ]
 
     def _agent_data(self, obs: _Observations, final: tuple[Units, float] | None) -> AgentData:
         m = self.model
@@ -806,6 +1149,14 @@ class UnitSimulation:
         }
         for i, e in enumerate(self._events):
             snapshots[e] = counts[:, i].astype(np.int64)
+        if m.variables:
+            values = (
+                np.vstack([s[4] for s in obs.snapshots])
+                if obs.snapshots
+                else np.zeros((0, len(m.variables)))
+            )
+            for j, v in enumerate(m.variables):
+                snapshots[v.label] = values[:, j] / v.factor
         rows = [list(s) for s in (final[0].sojourns if final is not None else [])]
         if final is not None and self.configuration.record_sojourns:
             u, t_end = final
@@ -834,7 +1185,7 @@ class UnitSimulation:
         return AgentData(snapshots=snapshots, lineage=sojourns, snapshot_times=snapshot_times)
 
 
-def _restore_observations(ck: Checkpoint) -> _Observations:
+def _restore_observations(ck: Checkpoint, n_vars: int = 0) -> _Observations:
     obs = _Observations()
     obs.times = [float(x) for x in ck.times]
     obs.rows = [row.copy() for row in ck.values_si]
@@ -844,6 +1195,9 @@ def _restore_observations(ck: Checkpoint) -> _Observations:
             np.array(s["state"], dtype=np.int64),
             decode_array(s["age"]),
             np.array(s["counts"], dtype=np.int64).reshape(len(s["state"]), -1),
+            decode_array(s["vars"]).reshape(len(s["state"]), -1)
+            if "vars" in s
+            else np.zeros((len(s["state"]), n_vars)),
         )
         for s in ck.extra["snapshots"]
     ]

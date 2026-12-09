@@ -95,3 +95,52 @@ Simulation-versus-oracle tolerances come from sampling error: a stated multiple 
 a false-failure rate below about 0.3 % per check) of the standard error of the simulated
 estimate, or a Kolmogorov–Smirnov test at a stated significance level for distributions.
 Every tolerance is derived in the test that uses it. No round-number percentages.
+
+## D6 — Unit state and compartments (decided 2026-12-09, implementer default for A3)
+
+Recorded by the implementer under the plan's rules (built on demand, no parallel
+architecture); the owner may revise it.
+
+**Compartments are containment, not separate simulations.** A follicle's compartments
+(bulge, hair germ, bulb with matrix and dermal papilla, root sheaths, hair shaft, dermal
+sheath, sebaceous gland, perifollicular tissue) and cell populations are entities the
+follicle `contains`, directly or through another compartment. Every numeric variable
+declared on the follicle or on any entity in its containment tree is a *unit variable*:
+each follicle carries its own value. A compartment without variables adds structure
+only, so a fully compartmented follicle without variables runs exactly like A2 (the exit
+gate). The surrounding dermis is not a per-follicle compartment: what follicles share
+is the environment (D4).
+
+**Typed variables.** A variable is continuous, count, boolean or categorical; numeric
+ones may declare a valid range, an uncertainty statement and evidence. Counts and
+booleans have no unit. Each unit variable needs one initial value, which every unit
+starts from; per-follicle heterogeneity at the start is A4's (regional susceptibility).
+Vector variables are not built: no mechanism needs one yet.
+
+**Change happens at transitions.** A unit's variables change only when it takes a
+transition, by the transition's declared updates (set, add, multiply), clipped to the
+valid range and to zero when non-negative; clips are counted in the solver statistics.
+There is no within-phase dynamics, so hazards stay piecewise constant and sampling stays
+exact. Continuous compartment dynamics and local signalling are deferred to the first
+module that needs them (A4/A5), as the plan's built-on-demand rule requires.
+
+**Coupling to timing is by scale bridges**, the existing mechanism: a bridge maps a
+unit variable (`per_individual`) or an environment variable (`shared`) to a transition
+parameter. Only parameters a contract declares bridgeable can be bridged, so version
+1.1.0 of the log-normal and constant-hazard contracts mark them bridgeable; 1.0.0 is
+unchanged and stays registered. Interventions may not target a bridged parameter; they
+change the bridge's source instead. Environment variables take interventions, including
+sustained ones under D3.
+
+**Event-driven transitions.** A fixed-duration transition fires exactly its duration
+after entry (a scheduled transition; it must be the only exit of its state). A threshold
+transition fires as soon as the unit is in its source state and a watched unit variable
+is below / above the threshold; it takes precedence over hazard exits. Because unit
+variables only change at transitions, the condition is checked on entry and whenever an
+intervention changes the threshold. Changing a duration or threshold by intervention
+reschedules units already in the state. Explicit branch probabilities and delayed
+effects are deferred to first need; competing hazards already give stochastic branching.
+
+**Would change if:** a module needs within-phase dynamics (then an integrator per unit
+variable, with event location, replaces the piecewise-constant assumption), or
+follicle-to-follicle coupling (D4 would change first).

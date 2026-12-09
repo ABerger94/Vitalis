@@ -126,6 +126,10 @@ class StateKind(StrEnum):
     CONTINUOUS = "continuous"
     #: One of a fixed set of named states (e.g. the phases of a hair follicle cycle).
     CATEGORICAL = "categorical"
+    #: A non-negative whole number (e.g. completed cycles). No unit.
+    COUNT = "count"
+    #: True or false, stored as 1 or 0. No unit.
+    BOOLEAN = "boolean"
 
 
 class StateVariableSpec(BaseModel):
@@ -143,14 +147,24 @@ class StateVariableSpec(BaseModel):
     #: The allowed values of a categorical variable, in their canonical order. Omitted
     #: when unset.
     values: tuple[str, ...] | None = None
+    #: Inclusive bounds (in ``unit``) the variable must stay within; ``None`` on either
+    #: side is unbounded. Omitted when unset.
+    valid_range: tuple[float | None, float | None] | None = None
+    #: Free-text statement of how uncertain the variable's values are. Omitted when unset.
+    uncertainty: str | None = None
+    #: Evidence for the variable's definition, units or range. Omitted when empty.
+    evidence_ids: tuple[UUID, ...] = ()
 
     @model_serializer(mode="wrap")
     def _omit_defaults(self, handler: SerializerFunctionWrapHandler) -> Any:
         data = handler(self)
         if self.kind is StateKind.CONTINUOUS:
             data.pop("kind", None)
-        if self.values is None:
-            data.pop("values", None)
+        for name in ("values", "valid_range", "uncertainty"):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        if not self.evidence_ids:
+            data.pop("evidence_ids", None)
         return data
 
     @model_validator(mode="after")
@@ -166,7 +180,20 @@ class StateVariableSpec(BaseModel):
                 raise ValueError("a categorical state variable has no unit")
         elif self.values is not None:
             raise ValueError("only categorical state variables declare values")
+        if self.kind in (StateKind.COUNT, StateKind.BOOLEAN) and self.unit not in (None, "1"):
+            raise ValueError(f"a {self.kind.value} state variable has no unit")
+        if self.valid_range is not None:
+            if self.kind in (StateKind.CATEGORICAL, StateKind.BOOLEAN):
+                raise ValueError(f"a {self.kind.value} state variable has no numeric range")
+            lo, hi = self.valid_range
+            if lo is not None and hi is not None and lo > hi:
+                raise ValueError(f"valid range lower bound {lo} exceeds upper bound {hi}")
         return self
+
+    @property
+    def is_numeric(self) -> bool:
+        """Continuous, count and boolean variables hold numbers; categorical do not."""
+        return self.kind is not StateKind.CATEGORICAL
 
 
 class BiologicalEntity(BaseModel):

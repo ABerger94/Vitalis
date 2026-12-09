@@ -14,7 +14,12 @@ from vitalis.domain.mechanisms.library.michaelis_menten import (
 )
 from vitalis.domain.mechanisms.library.regulation import HillActivation, HillRepression
 from vitalis.domain.mechanisms.library.state_transition import (
+    AboveThresholdTransition,
+    BelowThresholdTransition,
+    BridgeableConstantHazardTransition,
+    BridgeableLogNormalTransition,
     ConstantHazardTransition,
+    FixedDurationTransition,
     LogNormalTransition,
 )
 
@@ -31,14 +36,24 @@ BUILTIN_MECHANISMS = (
     CellDeath,
     LogNormalTransition,
     ConstantHazardTransition,
+    BridgeableLogNormalTransition,
+    BridgeableConstantHazardTransition,
+    FixedDurationTransition,
+    BelowThresholdTransition,
+    AboveThresholdTransition,
 )
 
 __all__ = [
     "BUILTIN_MECHANISMS",
+    "AboveThresholdTransition",
+    "BelowThresholdTransition",
+    "BridgeableConstantHazardTransition",
+    "BridgeableLogNormalTransition",
     "CellDeath",
     "CellDivision",
     "CellGrowth",
     "ConstantHazardTransition",
+    "FixedDurationTransition",
     "HillActivation",
     "HillRepression",
     "LogNormalTransition",

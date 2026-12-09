@@ -17,7 +17,25 @@ Model structure::
 state is drawn with probability proportional to the state's mean duration, and its age
 in the state from the stationary age distribution of a renewal process (a uniform
 fraction of a length-biased duration). It needs one closed cycle through every state,
-each state with exactly one exit, and no hazard multiplier other than 1 at time zero.
+each state with exactly one hazard-driven exit, and no hazard multiplier other than 1
+at time zero. Threshold exits that are not met by the initial values are ignored by it.
+
+Typed state and compartments (milestone A3, decision D6)::
+
+    Unit ──contains──> compartment ──contains──> compartment ...
+
+* Every numeric state variable (continuous, count, boolean) of the unit and of the
+  entities it contains, directly or through other compartments, is a *unit variable*:
+  each unit carries its own value. Each needs an initial condition (``entity:variable``),
+  which every unit starts from.
+* Numeric variables of ``environment`` entities are *shared*: one value for the whole
+  population, constant except when an intervention changes it.
+* A transition's ``updates`` change the moving unit's variables when it fires (e.g.
+  shrink a follicle at re-entry into anagen); results are clipped to the variable's
+  ``valid_range``.
+* Scale bridges supply transition parameters (of version 1.1.0 contracts) from a unit
+  variable (``per_individual``: each unit its own value) or an environment variable
+  (``shared``).
 """
 
 from __future__ import annotations
@@ -28,7 +46,17 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from vitalis.domain.entities import EntityType, StateKind
+import numpy as np
+
+from vitalis.domain.bridges import (
+    BridgeAggregation,
+    CompiledMapping,
+    ScaleBridge,
+    bridge_output_quantity,
+    check_mapping_units,
+)
+from vitalis.domain.entities import BiologicalEntity, EntityType, StateKind, StateVariableSpec
+from vitalis.domain.evidence import EVIDENCE_BACKED_STATUSES, EvidenceStatus
 from vitalis.domain.mechanisms.base import BoundPort, MechanismSetup
 from vitalis.domain.mechanisms.library.state_transition import (
     UNIT_ENTITY_TYPES,
@@ -37,7 +65,7 @@ from vitalis.domain.mechanisms.library.state_transition import (
 from vitalis.domain.mechanisms.registry import MechanismRegistry
 from vitalis.domain.model import ModelDefinition
 from vitalis.domain.representation import Representation
-from vitalis.domain.units import Quantity, parse_unit
+from vitalis.domain.units import Quantity, UnitError, parse_unit
 from vitalis.domain.validation import ValidationReport
 from vitalis.graph.validation import validate_graph
 from vitalis.simulation.compiler import (
@@ -61,6 +89,63 @@ REPRESENTATION_ASSUMPTIONS: tuple[str, ...] = (
 
 
 @dataclass(frozen=True)
+class UnitVariable:
+    """A numeric variable every unit carries (on the unit or one of its compartments)."""
+
+    entity_id: UUID
+    entity_name: str
+    variable: str
+    kind: StateKind
+    unit: str  # display unit
+    factor: float  # SI value = display value * factor
+    initial_si: float
+    lower_si: float | None = None
+    upper_si: float | None = None
+
+    @property
+    def label(self) -> str:
+        return f"{self.entity_name}.{self.variable}"
+
+
+@dataclass(frozen=True)
+class EnvironmentVariable:
+    """A numeric variable shared by the whole population."""
+
+    entity_id: UUID
+    entity_name: str
+    variable: str
+    unit: str
+    factor: float
+    initial_si: float
+    non_negative: bool = True
+
+    @property
+    def label(self) -> str:
+        return f"{self.entity_name}.{self.variable}"
+
+
+@dataclass(frozen=True)
+class CompiledUpdate:
+    name: str
+    variable: int  # index into CompiledUnitPopulation.variables
+    operation: str  # set | add | multiply
+    value_si: float
+
+
+@dataclass(frozen=True)
+class CompiledUnitBridge:
+    bridge: ScaleBridge
+    transition: int
+    parameter: str
+    shared: bool  # True: environment source; False: unit variable source
+    source: int
+    mapping: CompiledMapping
+    lower_si: float | None
+    upper_si: float | None
+    non_negative: bool
+
+
+@dataclass(frozen=True)
 class CompiledTransition:
     binding_id: UUID
     binding_ref: str
@@ -68,6 +153,8 @@ class CompiledTransition:
     source: int
     target: int
     event: str | None
+    updates: tuple[CompiledUpdate, ...] = ()
+    watch: int | None = None  # threshold transitions: index of the watched unit variable
 
 
 @dataclass
@@ -87,6 +174,9 @@ class CompiledUnitPopulation:
     mechanism_versions: tuple[MechanismVersion, ...]
     overrides: dict[str, Any] = field(default_factory=dict)
     representation: Representation = Representation.UNIT_POPULATION
+    variables: tuple[UnitVariable, ...] = ()
+    environment: tuple[EnvironmentVariable, ...] = ()
+    bridges: tuple[CompiledUnitBridge, ...] = ()
 
     @property
     def events(self) -> tuple[str, ...]:
@@ -111,6 +201,27 @@ class CompiledUnitPopulation:
                 return i, name
         raise KeyError(f"no transition binding '{binding_ref}'")
 
+    def resolve_environment(self, ref: str) -> int:
+        """``"<environment entity>:<variable>"`` (or the entity alone, when it has one
+        variable) -> index into :attr:`environment`."""
+        entity_ref, _, variable = ref.partition(":")
+        matches = [
+            i
+            for i, v in enumerate(self.environment)
+            if entity_ref in (v.entity_name, str(v.entity_id))
+            and (not variable or v.variable == variable)
+        ]
+        if len(matches) != 1:
+            names = ", ".join(f"{v.entity_name}:{v.variable}" for v in self.environment)
+            raise KeyError(
+                f"'{ref}' does not name one environment variable "
+                + (f"(available: {names})" if names else "(the model has none)")
+            )
+        return matches[0]
+
+    def bridged(self, transition: int) -> tuple[CompiledUnitBridge, ...]:
+        return tuple(b for b in self.bridges if b.transition == transition)
+
 
 def _contained_in(model: ModelDefinition, container_id: UUID) -> set[UUID]:
     return {
@@ -118,6 +229,109 @@ def _contained_in(model: ModelDefinition, container_id: UUID) -> set[UUID]:
         for r in model.graph.relationships
         if r.source_entity_id == container_id and r.relationship_type == "contains"
     }
+
+
+def _unit_tree(model: ModelDefinition, unit: BiologicalEntity) -> list[BiologicalEntity]:
+    """The unit and every entity it contains, directly or through compartments, in a
+    stable order (breadth first, children by name)."""
+    g = model.graph
+    order, frontier, seen = [unit], [unit], {unit.id}
+    while frontier:
+        nxt: list[BiologicalEntity] = []
+        for e in frontier:
+            children = sorted(
+                (g.get_entity(i) for i in _contained_in(model, e.id) if i not in seen),
+                key=lambda c: (c.name, str(c.id)),
+            )
+            for c in children:
+                seen.add(c.id)
+                nxt.append(c)
+        order += nxt
+        frontier = nxt
+    return order
+
+
+def _numeric_initial(
+    entity: BiologicalEntity,
+    name: str,
+    spec: StateVariableSpec,
+    ic_value: Quantity | None,
+    report: ValidationReport,
+) -> tuple[str, float, float, float | None, float | None] | None:
+    """(display unit, SI factor, initial SI value, lower SI, upper SI), or None."""
+    ref = f"{entity.name}:{name}"
+    if ic_value is None:
+        report.error("initial.missing", f"no initial value for '{ref}'", entity.id)
+        return None
+    integral = spec.kind in (StateKind.COUNT, StateKind.BOOLEAN)
+    unit_text = spec.unit or ("1" if integral else ic_value.unit)
+    try:
+        unit = parse_unit(unit_text)
+        value = ic_value.to(unit_text).value
+    except UnitError as exc:
+        report.error("initial.units", f"initial value of '{ref}': {exc}", entity.id)
+        return None
+    if integral and not unit.is_dimensionless:
+        report.error("initial.units", f"'{ref}' is a {spec.kind.value}: no unit", entity.id)
+        return None
+    if spec.kind is StateKind.COUNT and (value < 0 or not float(value).is_integer()):
+        report.error(
+            "initial.kind", f"'{ref}' is a count: needs a non-negative whole number", entity.id
+        )
+        return None
+    if spec.kind is StateKind.BOOLEAN and value not in (0, 1):
+        report.error("initial.kind", f"'{ref}' is boolean: needs 0 or 1", entity.id)
+        return None
+    if spec.non_negative and value < 0:
+        report.error("initial.negative", f"initial value of '{ref}' is negative", entity.id)
+        return None
+    lo, hi = spec.valid_range or (None, None)
+    if (lo is not None and value < lo) or (hi is not None and value > hi):
+        report.error(
+            "initial.out_of_range",
+            f"initial value of '{ref}' ({value:g} {unit_text}) is outside its valid range "
+            f"[{lo}, {hi}]",
+            entity.id,
+        )
+        return None
+    f = unit.factor
+    if spec.non_negative:
+        lo = 0.0 if lo is None else max(lo, 0.0)
+    return (
+        unit_text,
+        f,
+        value * f,
+        None if lo is None else lo * f,
+        None if hi is None else hi * f,
+    )
+
+
+def _split_overrides(
+    model: ModelDefinition, overrides: Mapping[str, Quantity]
+) -> tuple[dict[str, Quantity], dict[tuple[UUID, str], Quantity], dict[tuple[UUID, str], Quantity]]:
+    """Separate ``<bridge>.<mapping parameter>`` and ``<binding>.<update name>``
+    overrides from ordinary parameter overrides."""
+    bridges = {b.label: b for b in model.bridges.values()}
+    rest: dict[str, Quantity] = {}
+    bridge_params: dict[tuple[UUID, str], Quantity] = {}
+    updates: dict[tuple[UUID, str], Quantity] = {}
+    for ref, q in overrides.items():
+        prefix, _, name = ref.rpartition(".")
+        if prefix in bridges and name in bridges[prefix].mapping.parameters:
+            bridge_params[(bridges[prefix].id, name)] = q
+            continue
+        try:
+            binding = model.find_binding(prefix)
+        except KeyError:
+            rest[ref] = q
+            continue
+        if binding.transition is not None and any(
+            u.name == name for u in binding.transition.updates
+        ):
+            updates[(binding.id, name)] = q
+        else:
+            rest[ref] = q
+    return rest, bridge_params, updates
 
 
 def compile_unit_model(
@@ -129,9 +343,8 @@ def compile_unit_model(
 ) -> tuple[ValidationReport, CompiledUnitPopulation | None]:
     """Validate and compile; returns the full report and the model when valid."""
     report = validate_graph(model.graph)
-    params, initial = _apply_overrides(
-        model, parameter_overrides or {}, initial_overrides or {}, report
-    )
+    plain, bridge_overrides, update_overrides = _split_overrides(model, parameter_overrides or {})
+    params, initial = _apply_overrides(model, plain, initial_overrides or {}, report)
     structural_ok = all(
         [_check_binding_structure(model, b, registry, report) for b in model.bindings.values()]
     )
@@ -195,14 +408,70 @@ def compile_unit_model(
         )
     else:
         initial_units = int(count_ic.value.value)
+
+    # Unit variables: numeric variables of the unit and its compartments.
+    unit_vars: list[UnitVariable] = []
+    var_index: dict[str, int] = {}
+    declared: set[str] = set()  # numeric unit and environment variables, valid or not
+    for entity in _unit_tree(model, unit):
+        for name, spec in entity.state_schema.items():
+            if spec.kind is StateKind.CATEGORICAL:
+                if entity.id != unit.id:
+                    report.error(
+                        "population.compartment_state",
+                        f"compartment '{entity.name}' declares categorical variable '{name}'; "
+                        f"only the unit ('{unit.name}') has a categorical state",
+                        entity.id,
+                    )
+                continue
+            declared.add(_key(entity.id, name))
+            ic = initial.get(_key(entity.id, name))
+            info = _numeric_initial(entity, name, spec, None if ic is None else ic.value, report)
+            if info is None:
+                continue
+            unit_text, factor, value, lo, hi = info
+            var_index[_key(entity.id, name)] = len(unit_vars)
+            unit_vars.append(
+                UnitVariable(
+                    entity.id, entity.name, name, spec.kind, unit_text, factor, value, lo, hi
+                )
+            )
+    # Shared environment variables.
+    env_vars: list[EnvironmentVariable] = []
+    env_index: dict[str, int] = {}
+    for entity in sorted(
+        (e for e in g.entities if e.entity_type == EntityType.ENVIRONMENT),
+        key=lambda e: (e.name, str(e.id)),
+    ):
+        for name, spec in entity.state_schema.items():
+            if not spec.is_numeric:
+                report.error(
+                    "environment.categorical",
+                    f"environment variable '{entity.name}:{name}' must be numeric",
+                    entity.id,
+                )
+                continue
+            declared.add(_key(entity.id, name))
+            ic = initial.get(_key(entity.id, name))
+            info = _numeric_initial(entity, name, spec, None if ic is None else ic.value, report)
+            if info is None:
+                continue
+            unit_text, factor, value, _lo, _hi = info
+            env_index[_key(entity.id, name)] = len(env_vars)
+            env_vars.append(
+                EnvironmentVariable(
+                    entity.id, entity.name, name, unit_text, factor, value, spec.non_negative
+                )
+            )
     for k, ic in initial.items():
-        if ic.entity_id == population.id and ic.variable == "count":
+        if (ic.entity_id == population.id and ic.variable == "count") or k in declared:
             continue
         report.error(
             "initial.unit_population",
-            f"unit populations take only the initial count ('{population.name}:count'); "
-            f"the initial state of the units is set by the population's 'initial_state' "
-            f"property, not by '{k}'",
+            f"'{k}' is not a variable of this unit population: initial values are taken by "
+            f"the unit count ('{population.name}:count'), the numeric variables of "
+            f"'{unit.name}' and its compartments, and environment variables; the initial "
+            "state of the units is set by the population's 'initial_state' property",
             ic.entity_id,
         )
     prop = population.properties.get("initial_state")
@@ -219,6 +488,104 @@ def compile_unit_model(
             )
         else:
             initial_state = prop.value
+
+    # -- bridges ---------------------------------------------------------------------------
+    transition_bindings = {b.id: b for b in model.bindings.values() if b.transition is not None}
+    pending_bridges: list[tuple[ScaleBridge, UUID, Any, bool, int]] = []
+    bridged: set[tuple[UUID, str]] = set()
+    for br in sorted(model.bridges.values(), key=lambda b: b.label):
+        ref = br.label
+        if bridge_overrides:
+            new_params = {
+                name: bridge_overrides.get((br.id, name), q)
+                for name, q in br.mapping.parameters.items()
+            }
+            br = br.model_copy(
+                update={"mapping": br.mapping.model_copy(update={"parameters": new_params})}
+            )
+        binding = transition_bindings.get(br.target_binding_id)
+        if binding is None:
+            report.error(
+                "bridge.missing_target",
+                f"bridge '{ref}' must target a transition binding of this model",
+                ref,
+            )
+            continue
+        if not registry.has(binding.mechanism_key, binding.mechanism_version):
+            continue
+        contract = registry.get(binding.mechanism_key, binding.mechanism_version).contract
+        pdef = contract.parameter(br.target_parameter)
+        if pdef is None or not pdef.bridgeable:
+            report.error(
+                "bridge.target_not_bridgeable",
+                f"parameter '{br.target_parameter}' of '{binding.ref}' "
+                f"({contract.key}@{contract.version}) cannot be supplied by a bridge",
+                ref,
+            )
+            continue
+        if (binding.id, br.target_parameter) in bridged:
+            report.error(
+                "bridge.duplicate_target",
+                f"two bridges supply '{binding.ref}.{br.target_parameter}'",
+                ref,
+            )
+            continue
+        if br.target_parameter in params[binding.id]:
+            report.error(
+                "bridge.parameter_conflict",
+                f"'{binding.ref}.{br.target_parameter}' has a value and a bridge; remove one",
+                ref,
+            )
+            continue
+        skey = _key(br.source.entity_id, br.source.variable)
+        if skey in var_index:
+            shared, idx = False, var_index[skey]
+            source_unit, source_si = unit_vars[idx].unit, unit_vars[idx].initial_si
+            source_factor, expected = unit_vars[idx].factor, BridgeAggregation.PER_INDIVIDUAL
+        elif skey in env_index:
+            shared, idx = True, env_index[skey]
+            source_unit, source_si = env_vars[idx].unit, env_vars[idx].initial_si
+            source_factor, expected = env_vars[idx].factor, BridgeAggregation.SHARED
+        else:
+            report.error(
+                "bridge.missing_source",
+                f"bridge '{ref}' must read a numeric variable of the unit, its compartments "
+                "or an environment entity",
+                ref,
+            )
+            continue
+        if br.aggregation is not expected:
+            report.error(
+                "bridge.aggregation",
+                f"bridge '{ref}' reads a {'shared environment' if shared else 'unit'} "
+                f"variable, so its aggregation must be '{expected.value}'",
+                ref,
+            )
+            continue
+        if check_mapping_units(br.mapping, parse_unit(source_unit), ref, report) is None:
+            continue
+        placeholder = bridge_output_quantity(
+            br, Quantity(value=source_si / source_factor, unit=source_unit)
+        )
+        params[binding.id][br.target_parameter] = placeholder
+        bridged.add((binding.id, br.target_parameter))
+        pending_bridges.append((br, binding.id, pdef, shared, idx))
+        for ev in br.evidence_ids:
+            if not g.has_evidence(ev):
+                report.error("evidence.missing", f"bridge '{ref}' cites missing evidence {ev}", ref)
+        if not br.evidence_ids and br.validation_status in EVIDENCE_BACKED_STATUSES:
+            report.warning(
+                "evidence.status_without_evidence",
+                f"bridge '{ref}' is marked '{br.validation_status.value}' but cites no evidence",
+                ref,
+            )
+        if br.validation_status in (EvidenceStatus.UNVALIDATED, EvidenceStatus.EXPERIMENTAL):
+            report.info(
+                "bridge.experimental",
+                f"bridge '{ref}' is {br.validation_status.value}: treat conclusions that "
+                "depend on it as hypotheses",
+                ref,
+            )
 
     # -- transitions -------------------------------------------------------------------------
     transitions: list[CompiledTransition] = []
@@ -256,6 +623,35 @@ def compile_unit_model(
                     b.ref,
                 )
                 ok = False
+        watch: int | None = None
+        watched = b.ports.get("watch", [])
+        if cls.timing == "threshold":
+            for pb in watched:
+                wkey = _key(pb.entity_id, pb.variable)
+                if wkey not in var_index:
+                    report.error(
+                        "population.port_location",
+                        f"'{b.ref}': port 'watch' must bind a numeric variable of "
+                        f"'{unit.name}' or its compartments",
+                        b.ref,
+                    )
+                    ok = False
+                    continue
+                watch = var_index[wkey]
+                threshold = params[b.id].get("threshold")
+                if threshold is not None:
+                    try:
+                        threshold.to(unit_vars[watch].unit)
+                    except UnitError as exc:
+                        report.error(
+                            "units.incompatible",
+                            f"'{b.ref}': threshold and '{unit_vars[watch].label}' differ: {exc}",
+                            b.ref,
+                        )
+                        ok = False
+        updates = _compile_updates(b, unit_vars, var_index, update_overrides, report)
+        if updates is None:
+            ok = False
         if not ok:
             continue
         setup = MechanismSetup(
@@ -264,7 +660,7 @@ def compile_unit_model(
             contract=contract,
             representation=Representation.UNIT_POPULATION,
             ports={
-                "unit": tuple(
+                name: tuple(
                     BoundPort(
                         state_index=0,
                         stoichiometry=1,
@@ -272,8 +668,10 @@ def compile_unit_model(
                         entity_type=unit.entity_type,
                         entity_name=unit.name,
                     )
-                    for _ in bound
+                    for _ in pbs
                 )
+                for name, pbs in (("unit", bound), ("watch", watched))
+                if pbs or name == "unit"
             },
             parameters=dict(params[b.id]),
         )
@@ -281,6 +679,7 @@ def compile_unit_model(
         report.extend(sub)
         if not sub.is_valid:
             continue
+        assert updates is not None
         transitions.append(
             CompiledTransition(
                 binding_id=b.id,
@@ -289,6 +688,8 @@ def compile_unit_model(
                 source=state_index[b.transition.source],
                 target=state_index[b.transition.target],
                 event=b.transition.event,
+                updates=updates,
+                watch=watch,
             )
         )
         versions.append(
@@ -303,15 +704,42 @@ def compile_unit_model(
     if not structural_ok or not report.is_valid:
         return report, None
 
+    index_of = {tr.binding_id: i for i, tr in enumerate(transitions)}
+    compiled_bridges: list[CompiledUnitBridge] = []
+    for br, binding_id, pdef, shared, idx in pending_bridges:
+        factor = parse_unit(pdef.unit).factor if pdef.unit is not None else 1.0
+        compiled_bridges.append(
+            CompiledUnitBridge(
+                bridge=br,
+                transition=index_of[binding_id],
+                parameter=br.target_parameter,
+                shared=shared,
+                source=idx,
+                mapping=CompiledMapping(br.mapping),
+                lower_si=None if pdef.lower_bound is None else pdef.lower_bound * factor,
+                upper_si=None if pdef.upper_bound is None else pdef.upper_bound * factor,
+                non_negative=pdef.non_negative,
+            )
+        )
+
     for i, s in enumerate(states):
-        if not any(tr.source == i for tr in transitions):
+        exits = [tr for tr in transitions if tr.source == i]
+        if not exits:
             report.info(
                 "transition.absorbing_state",
                 f"no transition leaves state '{s}': units that enter it stay there",
                 unit.id,
             )
+        for tr in exits:
+            if tr.mechanism.exclusive and len(exits) > 1:
+                report.error(
+                    "transition.exclusive",
+                    f"'{tr.binding_ref}' ({tr.mechanism.contract.key}) must be the only "
+                    f"transition out of '{s}', which has {len(exits)}",
+                    tr.binding_ref,
+                )
     if initial_state == STATIONARY:
-        _check_stationary(transitions, states, report, population.id)
+        _check_stationary(transitions, states, unit_vars, report, population.id)
     if not report.is_valid:
         return report, None
 
@@ -335,20 +763,88 @@ def compile_unit_model(
             },
             "initial": {k: q.model_dump(mode="json") for k, q in (initial_overrides or {}).items()},
         },
+        variables=tuple(unit_vars),
+        environment=tuple(env_vars),
+        bridges=tuple(compiled_bridges),
     )
     return report, compiled
+
+
+def _compile_updates(
+    binding: Any,
+    unit_vars: list[UnitVariable],
+    var_index: dict[str, int],
+    overrides: Mapping[tuple[UUID, str], Quantity],
+    report: ValidationReport,
+) -> tuple[CompiledUpdate, ...] | None:
+    out: list[CompiledUpdate] = []
+    ok = True
+    for up in binding.transition.updates:
+        ref = f"{binding.ref}.{up.name}"
+        k = _key(up.entity_id, up.variable)
+        if k not in var_index:
+            report.error(
+                "transition.update_target",
+                f"update '{ref}' must change a numeric variable of the unit or its compartments",
+                binding.ref,
+            )
+            ok = False
+            continue
+        var = unit_vars[var_index[k]]
+        q = overrides.get((binding.id, up.name), up.value)
+        try:
+            if up.operation == "multiply":
+                if var.kind in (StateKind.COUNT, StateKind.BOOLEAN):
+                    raise UnitError(f"a {var.kind.value} variable cannot be multiplied")
+                if not q.parsed_unit.is_dimensionless:
+                    raise UnitError("a multiply update needs a dimensionless factor")
+                value_si = q.to("1").value
+            else:
+                value = q.to(var.unit).value
+                if var.kind is StateKind.BOOLEAN and (up.operation != "set" or value not in (0, 1)):
+                    raise UnitError("a boolean variable can only be set to 0 or 1")
+                if var.kind is StateKind.COUNT and not float(value).is_integer():
+                    raise UnitError("a count variable changes by whole numbers")
+                value_si = value * var.factor
+        except UnitError as exc:
+            report.error("transition.update_value", f"update '{ref}': {exc}", binding.ref)
+            ok = False
+            continue
+        if not math.isfinite(value_si):
+            report.error("transition.update_value", f"update '{ref}' is not finite", binding.ref)
+            ok = False
+            continue
+        out.append(CompiledUpdate(up.name, var_index[k], up.operation, value_si))
+    return tuple(out) if ok else None
 
 
 def _check_stationary(
     transitions: list[CompiledTransition],
     states: tuple[str, ...],
+    unit_vars: list[UnitVariable],
     report: ValidationReport,
     where: UUID,
 ) -> None:
     """The stationary start needs one closed cycle through every state."""
     successor: dict[int, int] = {}
     for i in range(len(states)):
-        exits = [tr for tr in transitions if tr.source == i]
+        exits = []
+        for tr in transitions:
+            if tr.source != i:
+                continue
+            if tr.mechanism.timing == "threshold":
+                assert tr.watch is not None
+                x = np.array([unit_vars[tr.watch].initial_si])
+                if bool(tr.mechanism.met(x, tr.mechanism.params)[0]):
+                    report.error(
+                        "population.stationary_unsupported",
+                        f"threshold exit '{tr.binding_ref}' is already met by the initial "
+                        "values; a stationary start cannot include it",
+                        where,
+                    )
+                    return
+                continue
+            exits.append(tr)
         if len(exits) != 1:
             report.error(
                 "population.stationary_unsupported",
@@ -385,6 +881,7 @@ def stationary_weights(model: CompiledUnitPopulation) -> list[float]:
     """Stationary probability of each state: mean duration over mean cycle length."""
     means = [0.0] * len(model.states)
     for tr in model.transitions:
-        means[tr.source] = tr.mechanism.mean_duration(tr.mechanism.params)
+        if tr.mechanism.timing == "hazard":
+            means[tr.source] = tr.mechanism.mean_duration(tr.mechanism.params)
     total = sum(means)
     return [m / total for m in means]
