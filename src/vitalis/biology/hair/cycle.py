@@ -194,6 +194,9 @@ def build_hair_cycle(
             entity_type=EntityType.STRUCTURE,
             name="Follicle",
             description="A scalp hair follicle",
+            # A multicellular mini-organ of the skin, so it can contain compartments
+            # and cell populations (A3); the structure type's default is subcellular.
+            biological_scale="tissue",
             state_schema={
                 "phase": StateVariableSpec(
                     name="phase",

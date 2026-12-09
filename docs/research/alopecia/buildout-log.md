@@ -116,3 +116,60 @@ Deviations from the plan, and why:
 - Sojourns reuse the result's per-individual `lineage` table (columns differ from cell
   lineage) rather than a new store table, so persistence needs no schema change.
 - Sensitivity treats unit populations as stochastic (replicate-aware), like cells.
+
+### A3 code (2026-12-09)
+
+Shipped (exit gate met: a follicle with the full compartment graph and all 16 cell
+populations gives the same `data_hash`, event log and metadata as the A2 follicle for
+the same seed, with and without a telogen-effluvium trigger; existing suites unchanged;
+A2 results checked bit-identical against `main` for the stationary cycle, the TE trigger
+and a competing-exit model). Semantics: decision D6.
+
+- **Typed state:** `StateKind` adds `count` and `boolean`; `StateVariableSpec` adds
+  `valid_range`, `uncertainty` and `evidence_ids`, all omitted when unset (existing
+  documents keep their hashes).
+- **Transition updates:** `StateTransition.updates` (`StateUpdate`: set / add /
+  multiply one unit variable), omitted when empty; overridable as
+  `<binding>.<update name>` (overrides and sensitivity).
+- **Mechanisms:** bridgeable `vitalis.state.lognormal_transition@1.1.0` and
+  `constant_hazard_transition@1.1.0` (1.0.0 unchanged; hashes pinned by a test);
+  `fixed_duration_transition@1.0.0`; `below_threshold_transition@1.0.0` and
+  `above_threshold_transition@1.0.0` (port `watch`).
+- **Compiler:** unit variables from the unit's containment tree, shared environment
+  variables, update and bridge validation (units, ranges, kinds, aggregation, bridgeable
+  targets, no value-and-bridge), threshold units, exclusive fixed durations; the
+  stationary start ignores threshold exits not met at the start.
+- **Engine:** per-unit variable array; per-unit parameter arrays only for bridged
+  parameters (unbridged models take the A2 float path, so their draws and outputs are
+  unchanged); updates at firing with clip counts; threshold exits; environment
+  interventions with D3; checkpoints and resume carry it all (bit-identical, tested).
+  Outputs add `<population>.<entity>.<variable> (mean)` and environment columns, and
+  per-unit snapshot columns, only when the model has them.
+- **Hair:** `biology/hair/ontology.py`: spec §4 compartments and cell populations as a
+  selectable containment graph (`add_anatomy`), and `add_structural_state` (the AGA
+  hook): relative follicle diameter, shaft diameter (on the hair-shaft compartment),
+  anagen-duration modifier and a cycle count, updated at re-entry into anagen by
+  caller-supplied factors; the modifier scales anagen's mean and SD through two
+  per-follicle bridges (ASSUMPTION: constant CV). No factor values are asserted: they
+  are A4's calibration. The follicle's biological scale is corrected to `tissue` so it
+  can contain compartments (results unchanged; the model hash changes).
+- **Generic builder:** `biology/units.py` takes compartments, variables (unit,
+  compartment, environment), updates, bridges, fixed and threshold transitions.
+- **Tests:** `tests/scientific/test_compartments.py` (11: exit gate x2, exact update
+  oracle against each follicle's history, KS of bridged anagen durations by cycle,
+  statistical match at modifier 1, exact fixed durations and rescheduling, immediate
+  threshold exits, environment window against the Markov-chain solution, rejected
+  interventions, resume x2); `tests/unit/test_typed_state.py` (14).
+
+Deviations from the plan, and why:
+
+- No vector variables and no separate "event-driven" kind: nothing needs a vector yet,
+  and per-unit event counts already record events.
+- No `interacts_with` edges in the anatomy: an interaction is a biological claim and
+  enters with the module that cites evidence for it. The surrounding dermis is the
+  shared environment (D4), not a per-follicle compartment.
+- Compartment variables change only at transitions; continuous compartment dynamics and
+  local signalling, tissue mechanisms, branch probabilities and delayed effects are
+  built when A4/A5 first need them (built-on-demand rule).
+- Initial values are the same for every unit; heterogeneity is A4's.
+- Next: A4 (androgenetic alopecia) on this state.

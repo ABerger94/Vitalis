@@ -8,14 +8,27 @@ entry and fires the transition when the cumulative hazard ``H(age)`` reaches ``E
 Competing transitions out of the same state race; the first to fire wins.
 
 Every mechanism here provides the cumulative hazard ``H``, the hazard ``h = dH/da``
-and the inverse of ``H``, all vectorized over units and in SI (seconds).
+and the inverse of ``H``, all vectorized over units and in SI (seconds). Parameter
+values are plain floats, or arrays with one value per unit when a scale bridge supplies
+them from each unit's own state (version 1.1.0 contracts); the float path is the one
+version 1.0.0 always used, so existing results are unchanged.
+
+Two kinds of transition are not hazard-driven:
+
+* **fixed duration**: the unit leaves exactly ``duration`` after entering the state;
+  it must be the only way out of its state.
+* **threshold** (below / above): the unit leaves as soon as it is in the source state
+  and a numeric variable of the unit (port ``watch``) is below / above ``threshold``.
+  A unit's variables change only when it takes a transition (see
+  :class:`vitalis.domain.model.StateUpdate`), so the condition is checked on entry and
+  whenever the threshold itself is changed by an intervention.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from typing import ClassVar
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from scipy.special import log_ndtr, ndtri_exp
@@ -48,7 +61,22 @@ _UNIT_PORT = PortDefinition(
     accepted_entity_types=UNIT_ENTITY_TYPES,
 )
 
-ParamValues = Mapping[str, float]
+_WATCH_PORT = PortDefinition(
+    name="watch",
+    role=PortRole.MODIFIER,
+    description="A numeric state variable of the unit or of one of its compartments",
+)
+
+#: Parameter values in SI: floats, or arrays with one value per unit (bridged values).
+ParamValues = Mapping[str, Any]
+
+
+def _scalar(*values: Any) -> bool:
+    return all(isinstance(v, (int, float)) for v in values)
+
+
+def _val(v: Any) -> Any:
+    return float(v) if _scalar(v) else np.asarray(v, dtype=float)
 
 
 class StateTransitionMechanism(Mechanism):
@@ -56,12 +84,22 @@ class StateTransitionMechanism(Mechanism):
 
     #: Name of the parameter that scales the hazard (None: not scalable).
     multiplier: ClassVar[str | None] = None
+    #: ``hazard``: timed by ``age_at``; ``threshold``: fires when :meth:`met` holds.
+    timing: ClassVar[Literal["hazard", "threshold"]] = "hazard"
+    #: True when the transition must be the only exit of its source state.
+    exclusive: ClassVar[bool] = False
 
     def flux(self, y: np.ndarray) -> float:
         raise NotImplementedError("state transitions are events, not fluxes")
 
-    def scale(self, p: ParamValues) -> float:
-        return float(p.get(self.multiplier, 1.0)) if self.multiplier else 1.0
+    def scale(self, p: ParamValues) -> Any:
+        if not self.multiplier:
+            return 1.0
+        return _val(p.get(self.multiplier, 1.0))
+
+    def met(self, x: np.ndarray, p: ParamValues) -> np.ndarray:
+        """Threshold transitions: whether the watched values ``x`` (SI) trigger it."""
+        raise NotImplementedError
 
     def cumulative_hazard(self, age: np.ndarray, p: ParamValues) -> np.ndarray:
         """``H(age)`` (dimensionless) including the multiplier."""
@@ -136,11 +174,15 @@ class LogNormalTransition(StateTransitionMechanism):
         return report
 
     @staticmethod
-    def shape(p: ParamValues) -> tuple[float, float]:
+    def shape(p: ParamValues) -> tuple[Any, Any]:
         """``(m, s)`` of ln(duration) for the mean and SD in ``p`` (SI)."""
-        mean, sd = float(p["mean"]), float(p["sd"])
-        s2 = math.log1p((sd / mean) ** 2)
-        return math.log(mean) - s2 / 2, math.sqrt(s2)
+        if _scalar(p["mean"], p["sd"]):
+            mean, sd = float(p["mean"]), float(p["sd"])
+            s2 = math.log1p((sd / mean) ** 2)
+            return math.log(mean) - s2 / 2, math.sqrt(s2)
+        mean_a, sd_a = np.asarray(p["mean"], dtype=float), np.asarray(p["sd"], dtype=float)
+        s2_a = np.log1p((sd_a / mean_a) ** 2)
+        return np.log(mean_a) - s2_a / 2, np.sqrt(s2_a)
 
     def cumulative_hazard(self, age: np.ndarray, p: ParamValues) -> np.ndarray:
         m, s = self.shape(p)
@@ -161,17 +203,25 @@ class LogNormalTransition(StateTransitionMechanism):
     def age_at(self, H: np.ndarray, p: ParamValues) -> np.ndarray:
         k = self.scale(p)
         Hv = np.asarray(H, dtype=float)
-        if k <= 0:
-            return np.where(Hv <= 0, 0.0, np.inf)
         m, s = self.shape(p)
-        base = Hv / k
+        if _scalar(k):
+            if k <= 0:
+                return np.where(Hv <= 0, 0.0, np.inf)
+            base = Hv / k
+            with np.errstate(over="ignore"):
+                z = -ndtri_exp(-base)
+                a = np.exp(m + s * z)
+            return np.asarray(np.where(base <= 0, 0.0, a), dtype=float)
+        positive = k > 0
+        base = Hv / np.where(positive, k, 1.0)
         with np.errstate(over="ignore"):
-            z = -ndtri_exp(-base)
+            z = -ndtri_exp(-np.maximum(base, 0.0))
             a = np.exp(m + s * z)
-        return np.asarray(np.where(base <= 0, 0.0, a), dtype=float)
+        a = np.where(base <= 0, 0.0, a)
+        return np.asarray(np.where(positive, a, np.where(Hv <= 0, 0.0, np.inf)), dtype=float)
 
     def mean_duration(self, p: ParamValues) -> float:
-        k = self.scale(p)
+        k = float(self.scale(p))
         if k == 1.0:
             return float(p["mean"])
         return math.inf if k <= 0 else float("nan")
@@ -204,17 +254,21 @@ class ConstantHazardTransition(StateTransitionMechanism):
     )
 
     def cumulative_hazard(self, age: np.ndarray, p: ParamValues) -> np.ndarray:
-        return np.asarray(float(p["rate"]) * np.asarray(age, dtype=float), dtype=float)
+        return np.asarray(_val(p["rate"]) * np.asarray(age, dtype=float), dtype=float)
 
     def hazard(self, age: np.ndarray, p: ParamValues) -> np.ndarray:
-        return np.full(np.shape(age), float(p["rate"]))
+        return np.asarray(np.broadcast_to(_val(p["rate"]), np.shape(age)), dtype=float).copy()
 
     def age_at(self, H: np.ndarray, p: ParamValues) -> np.ndarray:
-        r = float(p["rate"])
+        r = _val(p["rate"])
         Hv = np.asarray(H, dtype=float)
-        if r <= 0:
-            return np.where(Hv <= 0, 0.0, np.inf)
-        return Hv / r
+        if _scalar(r):
+            if r <= 0:
+                return np.where(Hv <= 0, 0.0, np.inf)
+            return np.asarray(Hv / r, dtype=float)
+        positive = r > 0
+        never = np.where(Hv <= 0, 0.0, np.inf)
+        return np.asarray(np.where(positive, Hv / np.where(positive, r, 1.0), never), dtype=float)
 
     def mean_duration(self, p: ParamValues) -> float:
         r = float(p["rate"])
@@ -222,10 +276,182 @@ class ConstantHazardTransition(StateTransitionMechanism):
 
     def length_biased(self, rng: np.random.Generator, n: int, p: ParamValues) -> np.ndarray:
         # The length-biased exponential is Gamma(2, 1/rate).
-        return np.asarray(rng.gamma(2.0, 1.0 / float(p["rate"]), n), dtype=float)
+        return np.asarray(rng.gamma(2.0, 1.0 / _val(p["rate"]), n), dtype=float)
+
+
+def _bridgeable_version(
+    contract: MechanismContract, names: tuple[str, ...], implementation: str
+) -> MechanismContract:
+    """Version 1.1.0 of a 1.0.0 contract: identical, except that ``names`` may be
+    supplied per unit by scale bridges."""
+    return contract.model_copy(
+        update={
+            "version": "1.1.0",
+            "parameters": tuple(
+                p.model_copy(update={"bridgeable": True}) if p.name in names else p
+                for p in contract.parameters
+            ),
+            "assumptions": (
+                *contract.assumptions,
+                "A bridged parameter takes each unit's own value, read from the unit's "
+                "state when its sojourn starts or when a shared source changes.",
+            ),
+            "implementation": implementation,
+        }
+    )
+
+
+class BridgeableLogNormalTransition(LogNormalTransition):
+    contract = _bridgeable_version(
+        LogNormalTransition.contract,
+        ("mean", "sd", "hazard_multiplier"),
+        "vitalis.domain.mechanisms.library.state_transition:BridgeableLogNormalTransition",
+    )
+
+
+class BridgeableConstantHazardTransition(ConstantHazardTransition):
+    contract = _bridgeable_version(
+        ConstantHazardTransition.contract,
+        ("rate",),
+        "vitalis.domain.mechanisms.library.state_transition:BridgeableConstantHazardTransition",
+    )
+
+
+class FixedDurationTransition(StateTransitionMechanism):
+    """Deterministic sojourn: the unit leaves exactly ``duration`` after entering.
+
+    It contributes no hazard (``H = 0``); its exit time is ``age_at = duration``
+    whatever the unit's Exp(1) threshold, so it must be the only exit of its state."""
+
+    contract = MechanismContract(
+        key="vitalis.state.fixed_duration_transition",
+        version="1.0.0",
+        name="Fixed state duration",
+        description="The unit leaves its state exactly 'duration' after entering it "
+        "(a scheduled transition). If an intervention shortens the duration below the "
+        "time already spent in the state, the unit leaves at once.",
+        category=MechanismCategory.CELLULAR,
+        execution_type=ExecutionType.STATE_TRANSITION,
+        supported_representations=(Representation.UNIT_POPULATION,),
+        ports=(_UNIT_PORT,),
+        parameters=(
+            ParameterDefinition(
+                name="duration",
+                unit="s",
+                bridgeable=True,
+                description="Time spent in the state (> 0).",
+            ),
+        ),
+        assumptions=("Every unit spends exactly the same time in the state (no variability).",),
+        limitations=(
+            "Must be the only transition out of its state.",
+            "Deterministic: use a log-normal transition where durations vary.",
+        ),
+        implementation="vitalis.domain.mechanisms.library.state_transition:FixedDurationTransition",
+    )
+    exclusive = True
+
+    @classmethod
+    def validate_specific(cls, setup: MechanismSetup) -> ValidationReport:
+        report = ValidationReport()
+        if setup.parameters["duration"].value <= 0:
+            report.error(
+                "mechanism.parameter_non_positive",
+                "parameter 'duration' must be positive",
+                setup.binding_ref,
+            )
+        return report
+
+    def cumulative_hazard(self, age: np.ndarray, p: ParamValues) -> np.ndarray:
+        return np.zeros(np.shape(age))
+
+    def hazard(self, age: np.ndarray, p: ParamValues) -> np.ndarray:
+        return np.zeros(np.shape(age))
+
+    def age_at(self, H: np.ndarray, p: ParamValues) -> np.ndarray:
+        return np.asarray(np.broadcast_to(_val(p["duration"]), np.shape(H)), dtype=float).copy()
+
+    def mean_duration(self, p: ParamValues) -> float:
+        return float(p["duration"])
+
+    def length_biased(self, rng: np.random.Generator, n: int, p: ParamValues) -> np.ndarray:
+        return np.asarray(np.broadcast_to(_val(p["duration"]), (n,)), dtype=float).copy()
+
+
+class _ThresholdTransition(StateTransitionMechanism):
+    """Fires as soon as the unit is in the source state and the watched variable is
+    beyond ``threshold``; never otherwise."""
+
+    timing = "threshold"
+
+    @classmethod
+    def _contract(cls, direction: str, comparison: str) -> MechanismContract:
+        return MechanismContract(
+            key=f"vitalis.state.{direction}_threshold_transition",
+            version="1.0.0",
+            name=f"{direction.capitalize()}-threshold state exit",
+            description=f"The unit leaves its state at once when the watched numeric "
+            f"variable is {comparison} 'threshold' (strictly). The threshold has the units "
+            "of the watched variable.",
+            category=MechanismCategory.CELLULAR,
+            execution_type=ExecutionType.STATE_TRANSITION,
+            supported_representations=(Representation.UNIT_POPULATION,),
+            ports=(_UNIT_PORT, _WATCH_PORT),
+            parameters=(
+                ParameterDefinition(
+                    name="threshold",
+                    non_negative=False,
+                    description="Value of the watched variable that triggers the exit "
+                    "(units of that variable).",
+                ),
+            ),
+            assumptions=(
+                "The exit is immediate: no delay between meeting the condition and leaving.",
+                "A threshold exit takes precedence over any hazard-driven exit of the same state.",
+            ),
+            limitations=(
+                "The watched variable must belong to the unit (or one of its compartments).",
+            ),
+            implementation="vitalis.domain.mechanisms.library.state_transition:"
+            f"{direction.capitalize()}ThresholdTransition",
+        )
+
+    def cumulative_hazard(self, age: np.ndarray, p: ParamValues) -> np.ndarray:
+        return np.zeros(np.shape(age))
+
+    def hazard(self, age: np.ndarray, p: ParamValues) -> np.ndarray:
+        return np.zeros(np.shape(age))
+
+    def age_at(self, H: np.ndarray, p: ParamValues) -> np.ndarray:
+        return np.full(np.shape(H), np.inf)
+
+    def mean_duration(self, p: ParamValues) -> float:
+        return math.inf
+
+    def length_biased(self, rng: np.random.Generator, n: int, p: ParamValues) -> np.ndarray:
+        return np.full(n, np.inf)
+
+
+class BelowThresholdTransition(_ThresholdTransition):
+    contract = _ThresholdTransition._contract("below", "below")
+
+    def met(self, x: np.ndarray, p: ParamValues) -> np.ndarray:
+        return np.asarray(np.asarray(x, dtype=float) < float(p["threshold"]), dtype=bool)
+
+
+class AboveThresholdTransition(_ThresholdTransition):
+    contract = _ThresholdTransition._contract("above", "above")
+
+    def met(self, x: np.ndarray, p: ParamValues) -> np.ndarray:
+        return np.asarray(np.asarray(x, dtype=float) > float(p["threshold"]), dtype=bool)
 
 
 STATE_TRANSITION_MECHANISMS: tuple[type[StateTransitionMechanism], ...] = (
     LogNormalTransition,
     ConstantHazardTransition,
+    BridgeableLogNormalTransition,
+    BridgeableConstantHazardTransition,
+    FixedDurationTransition,
+    BelowThresholdTransition,
+    AboveThresholdTransition,
 )

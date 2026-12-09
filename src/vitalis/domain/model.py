@@ -6,10 +6,17 @@ Its content hash (which excludes volatile timestamps) identifies it in experimen
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from vitalis.domain.component_provenance import (
     _PROVENANCE_FIELDS,
@@ -40,6 +47,28 @@ class PortBinding(BaseModel):
     stoichiometry: int = Field(default=1, ge=1)
 
 
+class StateUpdate(BaseModel):
+    """A change a transition makes to one of the moving unit's numeric variables.
+
+    Applied to every unit that takes the transition, at the moment it fires: the
+    variable is set to, increased by or multiplied by ``value``. ``name`` makes the
+    value addressable (``<binding>.<name>``) for overrides and sensitivity analysis."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    entity_id: UUID
+    variable: str = Field(min_length=1)
+    operation: Literal["set", "add", "multiply"]
+    value: Quantity
+
+    @model_validator(mode="after")
+    def _check(self) -> StateUpdate:
+        if self.operation == "multiply" and not self.value.parsed_unit.is_dimensionless:
+            raise ValueError("a multiply update needs a dimensionless factor")
+        return self
+
+
 class StateTransition(BaseModel):
     """The named-state change a state-transition mechanism makes to a unit.
 
@@ -53,11 +82,24 @@ class StateTransition(BaseModel):
     source: str = Field(min_length=1)
     target: str = Field(min_length=1)
     event: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]*$")
+    #: Changes made to the unit's numeric variables when it takes this transition.
+    #: Omitted from the document when empty, so existing models keep their hashes.
+    updates: tuple[StateUpdate, ...] = ()
+
+    @model_serializer(mode="wrap")
+    def _omit_empty(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if not self.updates:
+            data.pop("updates", None)
+        return data
 
     @model_validator(mode="after")
     def _distinct(self) -> StateTransition:
         if self.source == self.target:
             raise ValueError("a transition must change state (source equals target)")
+        names = [u.name for u in self.updates]
+        if len(names) != len(set(names)):
+            raise ValueError("update names must be unique within a transition")
         return self
 
 
