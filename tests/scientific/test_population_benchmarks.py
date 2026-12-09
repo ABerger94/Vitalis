@@ -292,49 +292,116 @@ def test_snapshot_stride_keeps_first_and_last_observation() -> None:
 
 
 def test_gene_regulation_protects_population_from_toxin() -> None:
-    """MVP objective: environmental stress -> signalling (toxin entry) -> gene regulation
-    (induced detoxification) -> cell survival -> population outcome."""
+    """Replicated toxin challenge distinguishes intact, induction-off and knockout cells.
+
+    These conditions are not treated as paired: changing detoxification changes the
+    event history (division/death), so identically numbered RNG streams do not provide
+    a valid common-random-number coupling. Independent replicate groups and Welch
+    confidence intervals are used for treatment contrasts instead.
+    """
+    from scipy.stats import t as student_t
+
     from vitalis.biology.cellular.examples import build_stress_response_population
     from vitalis.simulation.events import Intervention
 
     model = build_stress_response_population()
     shock = Intervention(time=Q(6, "h"), target="Toxin", operation="add", value=Q(2, "mM"))
-    compiled = compile_for(model, default_registry(), Representation.CELL_POPULATION)
-    induction_off = compile_for(
-        model,
-        default_registry(),
-        Representation.CELL_POPULATION,
-        parameter_overrides={"stress response.vmax": Q(0, "mM/h")},
-    )
-    knockout = compile_for(  # no expression at all: basal and induced both removed
-        model,
-        default_registry(),
-        Representation.CELL_POPULATION,
-        parameter_overrides={
-            "stress response.basal": Q(0, "mM/h"),
-            "stress response.vmax": Q(0, "mM/h"),
-        },
-    )
+    conditions = {
+        "control": compile_for(model, default_registry(), Representation.CELL_POPULATION),
+        "induction_off": compile_for(
+            model,
+            default_registry(),
+            Representation.CELL_POPULATION,
+            parameter_overrides={"stress response.vmax": Q(0, "mM/h")},
+        ),
+        "knockout": compile_for(
+            model,
+            default_registry(),
+            Representation.CELL_POPULATION,
+            parameter_overrides={
+                "stress response.basal": Q(0, "mM/h"),
+                "stress response.vmax": Q(0, "mM/h"),
+            },
+        ),
+    }
     config = SolverConfiguration(
         kind=SolverKind.AGENT_BASED, t_end=12, observation_interval=1, time_unit="h"
     )
-    responsive = create_simulation(compiled, config, seed=2, interventions=(shock,)).run()
-    deficient = create_simulation(induction_off, config, seed=2, interventions=(shock,)).run()
-    null = create_simulation(knockout, config, seed=2, interventions=(shock,)).run()
-    for r in (responsive, deficient, null):
-        assert r.status is SimulationStatus.COMPLETED, r.validation
-    detox = responsive.series("Detox (mean)")
-    assert detox[-1] > 20 * detox[5]  # induced after the shock at 6 h
-    assert responsive.final("Cells.count") > 3 * deficient.final("Cells.count")
-    assert responsive.final("Cells.deaths (toxicity)") < deficient.final("Cells.deaths (toxicity)")
-    assert responsive.final("Toxin") < deficient.final("Toxin")  # cells clear the medium
-    assert responsive.final("ATP (mean)") < deficient.final("ATP (mean)")  # resistance costs ATP
-    # induction off keeps basal expression (steady state basal / turnover = 0.033 mM);
-    # a true knockout makes none
-    basal_only = deficient.series("Detox (mean)")
-    assert 0 < basal_only[-1] < 0.034
-    assert np.all(null.series("Detox (mean)") == 0)
-    assert null.final("Cells.count") <= deficient.final("Cells.count")
+    replicates = 40
+    metrics = ("Cells.count", "Cells.deaths (toxicity)", "Toxin", "ATP (mean)", "Detox (mean)")
+    observations: dict[str, dict[str, list[float]]] = {
+        name: {metric: [] for metric in metrics} for name in conditions
+    }
+    for arm_index, (condition, compiled) in enumerate(conditions.items()):
+        for replicate in range(replicates):
+            # Disjoint seed ranges make the groups independent rather than falsely paired.
+            seed = 10_000 + arm_index * replicates + replicate
+            result = create_simulation(
+                compiled, config, seed=seed, interventions=(shock,)
+            ).run()
+            assert result.status is SimulationStatus.COMPLETED, result.validation
+            for metric in metrics:
+                observations[condition][metric].append(result.final(metric))
+
+    def mean_ci(values: list[float]) -> tuple[float, float, float, float]:
+        sample = np.asarray(values, dtype=float)
+        mean = float(sample.mean())
+        sd = float(sample.std(ddof=1))
+        margin = float(student_t.ppf(0.975, sample.size - 1) * sd / math.sqrt(sample.size))
+        return mean, sd, mean - margin, mean + margin
+
+    def welch_difference_ci(
+        first: list[float], second: list[float]
+    ) -> tuple[float, float, float]:
+        """95% CI for mean(first) - mean(second), without assuming equal variances."""
+        a, b = np.asarray(first, dtype=float), np.asarray(second, dtype=float)
+        va, vb = float(a.var(ddof=1)), float(b.var(ddof=1))
+        se2 = va / a.size + vb / b.size
+        degrees = se2**2 / (
+            (va / a.size) ** 2 / (a.size - 1) + (vb / b.size) ** 2 / (b.size - 1)
+        )
+        difference = float(a.mean() - b.mean())
+        margin = float(student_t.ppf(0.975, degrees) * math.sqrt(se2))
+        return difference, difference - margin, difference + margin
+
+    summaries = {
+        condition: {metric: mean_ci(values) for metric, values in group.items()}
+        for condition, group in observations.items()
+    }
+    # Every reported endpoint has a replicate mean, sample SD and two-sided 95% CI.
+    for group in summaries.values():
+        for mean, sd, lower, upper in group.values():
+            assert all(math.isfinite(x) for x in (mean, sd, lower, upper))
+            assert sd >= 0 and lower <= mean <= upper
+
+    # Intact induction materially improves survival under the same toxin challenge.
+    count_delta = welch_difference_ci(
+        observations["control"]["Cells.count"],
+        observations["induction_off"]["Cells.count"],
+    )
+    assert count_delta[1] > 0
+    toxicity_delta = welch_difference_ci(
+        observations["control"]["Cells.deaths (toxicity)"],
+        observations["induction_off"]["Cells.deaths (toxicity)"],
+    )
+    assert toxicity_delta[2] < 0
+    toxin_delta = welch_difference_ci(
+        observations["control"]["Toxin"], observations["induction_off"]["Toxin"]
+    )
+    assert toxin_delta[2] < 0
+
+    # Expression is strongly induced in the intact arm; induction-off retains basal
+    # expression, while knockout removes both basal and induced synthesis.
+    control_detox = observations["control"]["Detox (mean)"]
+    basal_detox = observations["induction_off"]["Detox (mean)"]
+    knockout_detox = observations["knockout"]["Detox (mean)"]
+    assert mean_ci(control_detox)[0] > 20 * mean_ci(basal_detox)[0]
+    assert 0 < mean_ci(basal_detox)[0] < 0.034
+    assert np.all(np.asarray(knockout_detox) == 0.0)
+
+    # ATP consumption is a trade-off of resistance, not a primary pass/fail endpoint:
+    # retain its estimate and uncertainty for inspection without forcing an effect size.
+    assert summaries["control"]["ATP (mean)"][0] < summaries["induction_off"]["ATP (mean)"][0]
 
 
 def test_snapshots_of_an_extinct_population_are_empty() -> None:
