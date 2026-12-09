@@ -56,9 +56,9 @@
 - [x] Add replicated toxin-response comparisons across intact-response control, induction-off, and knockout conditions (40 independent replicates per arm).
 - [x] Report replicate means, sample standard deviations, 95% confidence intervals, and Welch confidence intervals for treatment differences.
 - [x] Document why common-random-number pairing is not valid here: condition-dependent division/death histories desynchronize the event streams, so the experiment uses independent seed groups.
-- [ ] Test sensitivity estimates over multiple finite-difference step sizes.
-- [ ] Evaluate delta-method standard-error calibration across replicate counts and covariance structures.
-- [ ] Distinguish sampling uncertainty from finite-difference bias and solver error.
+- [x] Test sensitivity estimates over multiple finite-difference step sizes.
+- [x] Evaluate delta-method standard-error calibration across replicate counts and covariance structures.
+- [x] Distinguish sampling uncertainty from finite-difference bias and solver error.
 
 ## Workstream 5 — Reproducibility and regression
 
@@ -114,3 +114,10 @@ Sprint 5 is complete when:
 - Estimated control-versus-induction-off treatment differences with unequal-variance Welch 95% confidence intervals; the primary checks require the intervals to support improved survival, fewer toxicity deaths, and lower residual toxin with an intact stress response.
 - Did not reuse seed values across arms as a paired design. Since each condition changes division/death event histories, identical initial RNG streams do not stay aligned and would not constitute a valid common-random-number coupling.
 - Kept ATP as a reported trade-off endpoint rather than a primary efficacy endpoint; the expected resistance-associated ATP reduction is checked separately.
+
+
+### Sensitivity uncertainty and finite-difference validation
+- Added deterministic first-order decay sensitivity checks at relative steps 0.2, 0.1, 0.05, and 0.025. The exact normalized sensitivity is `-k*T`; the central finite-step estimate is `-sinh(k*T*h)/h`. The observed truncation error is required to decrease quadratically as the step is halved, isolating finite-difference bias from stochastic sampling.
+- Added stochastic birth-death sensitivity checks at relative steps 0.2, 0.1, and 0.05 using the same 64 replicate seeds for baseline/up/down within each step. Each estimate is assessed against its own delta-method standard error and the exact normalized sensitivity of one.
+- Existing calibration tests compare reported delta-method standard errors with empirical batch-to-batch spread for independent and correlated baseline/derivative noise, and validate the estimator against a stochastic birth-death model across independent replicate batches.
+- The deterministic benchmark isolates finite-difference truncation and ODE numerical error; the stochastic benchmark reports sampling uncertainty separately. These are distinct error sources and are not combined into a single unexplained tolerance.
