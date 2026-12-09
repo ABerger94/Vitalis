@@ -17,6 +17,7 @@
 ### Started
 - [x] Require strictly positive cell-division volume thresholds.
 - [x] Require strictly positive substrate half-saturation constants when a substrate is bound.
+- [x] Require strictly positive external half-saturation constants for saturable membrane uptake.
 - [x] Add a runtime guard for non-finite or non-positive dynamically bridged division thresholds.
 - [x] Add compilation regression tests for zero division thresholds and zero substrate saturation constants.
 
@@ -87,8 +88,8 @@ Sprint 5 is complete when:
 
 ### Initial implementation
 - Added strict-positive validation for cell division volume thresholds.
-- Added strict-positive validation for substrate saturation constants when substrate is bound.
+- Added strict-positive validation for substrate saturation constants when substrate is bound and external uptake saturation constants for membrane uptake.
 - Added a runtime guard for invalid dynamically bridged division thresholds.
-- Added regression tests for zero division threshold and zero substrate saturation constant.
+- Added regression tests for zero division threshold, zero substrate saturation constant, and zero membrane-uptake saturation constant.
 - Added runtime checks for finite bridge outputs, non-negative target parameters, and declared lower/upper bounds, with regression coverage for negative, NaN, and infinite bridge results.
 
