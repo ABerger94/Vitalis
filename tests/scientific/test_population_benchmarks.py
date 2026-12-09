@@ -360,10 +360,14 @@ def test_gene_regulation_protects_population_from_toxin(
         a, b = np.asarray(first, dtype=float), np.asarray(second, dtype=float)
         va, vb = float(a.var(ddof=1)), float(b.var(ddof=1))
         se2 = va / a.size + vb / b.size
+        difference = float(a.mean() - b.mean())
+        if se2 == 0.0:
+            # Both groups are constant: the observed difference has no estimated
+            # sampling uncertainty, so its interval collapses to that difference.
+            return difference, difference, difference
         degrees = se2**2 / (
             (va / a.size) ** 2 / (a.size - 1) + (vb / b.size) ** 2 / (b.size - 1)
         )
-        difference = float(a.mean() - b.mean())
         margin = float(student_t.ppf(0.975, degrees) * math.sqrt(se2))
         return difference, difference - margin, difference + margin
 
