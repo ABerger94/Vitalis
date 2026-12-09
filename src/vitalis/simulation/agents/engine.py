@@ -508,6 +508,13 @@ class PopulationSimulation:
         events: list[ScheduledEvent] = []
         for seq, iv in enumerate(self.interventions):
             ref = iv.describe()
+            if iv.until is not None:
+                report.error(
+                    "intervention.until_unsupported",
+                    "sustained interventions ('until') apply to unit-population parameters only",
+                    ref,
+                )
+                continue
             try:
                 location, index, var = self.model.resolve(iv.target)
             except KeyError:

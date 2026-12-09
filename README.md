@@ -25,12 +25,12 @@ Every simulation is reproducible, and every conclusion keeps its assumptions and
 | Spec technology | State |
 |---|---|
 | Living Systems Graph | entities, typed relationships with formal semantics, traversal, validation, canonical hashing |
-| Mechanism Contract System | immutable versioned contracts; mass action (ODE + SSA, vectorized kernel), Michaelis–Menten, Hill-regulated gene expression (activation/repression, ODE + SSA); cellular uptake, passive transport, growth, division and death |
-| Hybrid Simulation Engine | lifecycle, ODE (SciPy, dense output), exact stochastic (Gillespie) and agent-based cell-population solvers (exact division/death events by root finding; optional second-order operator splitting for thousands of cells), event queue with timed interventions, pause/resume/cancel, bitwise-exact checkpoints |
+| Mechanism Contract System | immutable versioned contracts; mass action (ODE + SSA, vectorized kernel), Michaelis–Menten, Hill-regulated gene expression (activation/repression, ODE + SSA); cellular uptake, passive transport, growth, division and death; named-state transitions with log-normal or constant hazards |
+| Hybrid Simulation Engine | lifecycle, ODE (SciPy, dense output), exact stochastic (Gillespie) and agent-based cell-population solvers (exact division/death events by root finding; optional second-order operator splitting for thousands of cells), unit populations (individual units such as hair follicles moving between named states by exact age-dependent hazards, competing transitions, per-unit history), event queue with timed and sustained (`until`) interventions, pause/resume/cancel, bitwise-exact checkpoints |
 | Evidence & Provenance | evidence records cited by entities, mechanisms and bridges (editable in Construct) with biological context (species, site, system) and bibliographic verification (PubMed / Europe PMC); per-component parameter sources, evidence assessments and species-transfer annotations; run records with versions, seeds, environment, events and data hashes; model version lineage and diffs |
 | Scientific review | three review levels (unreviewed, technically reviewed, biologically reviewed: credentialed human experts only), pinned to component content hashes and voided by edits; a model's level is the minimum over its components; runs record the level they were computed with; speculative components are listed and their influence measured (`vitalis review`, `vitalis review-influence`) |
 | Discovery | observables, one- and two-parameter sweeps with heat maps, reuse of identical runs and cached observables, condition comparisons (CI, Welch), normalized local sensitivity (replicates with common random numbers and standard errors for stochastic models) |
-| Adaptive Fidelity | manual representation choice (continuous concentration / discrete count / cell population), always recorded |
+| Adaptive Fidelity | manual representation choice (continuous concentration / discrete count / cell population / unit population), always recorded |
 | Interoperability | SBML L2/L3 core import (rate laws recognised as mechanisms, exact or refused with reasons; 0 failures over the SBML Test Suite) and SBML L3V2 export, round-trip tested |
 | Causal Scale Bridging | declared, unit-checked molecular → cellular bridges (linear, Hill, Hill repression) with assumptions and validation status recorded in every run |
 
@@ -46,6 +46,7 @@ Every simulation is reproducible, and every conclusion keeps its assumptions and
 pip install -e ".[dev,ui]"           # drop ",ui" for a headless install
 pytest                               # unit, integration, scientific and (offscreen) UI tests
 vitalis demo ./demo-project          # molecular and cell-population experiments, reproduced bit-for-bit
+vitalis hair-demo ./hair-project     # unit population: scalp follicle cycle and telogen effluvium
 vitalis gui ./demo-project           # desktop shell (also: vitalis-gui)
 
 vitalis experiments ./demo-project   # experiments and their missing runs

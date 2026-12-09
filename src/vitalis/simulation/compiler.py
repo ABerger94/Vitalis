@@ -18,6 +18,7 @@ from scipy.linalg import null_space
 
 from vitalis.domain.evidence import EVIDENCE_BACKED_STATUSES
 from vitalis.domain.mechanisms.base import BoundPort, Mechanism, MechanismSetup
+from vitalis.domain.mechanisms.contract import ExecutionType
 from vitalis.domain.mechanisms.registry import MechanismRegistry
 from vitalis.domain.model import InitialCondition, MechanismBinding, ModelDefinition
 from vitalis.domain.representation import Representation, accepts_state_unit
@@ -151,6 +152,21 @@ def _check_binding_structure(
         return False
     contract = registry.get(binding.mechanism_key, binding.mechanism_version).contract
     ok = True
+    is_transition = contract.execution_type is ExecutionType.STATE_TRANSITION
+    if is_transition and binding.transition is None:
+        report.error(
+            "mechanism.transition_missing",
+            f"'{ref}': a state-transition mechanism needs a transition (source and target state)",
+            ref,
+        )
+        ok = False
+    elif not is_transition and binding.transition is not None:
+        report.error(
+            "mechanism.transition_unexpected",
+            f"'{ref}': {contract.key} is not a state transition; remove its transition",
+            ref,
+        )
+        ok = False
     for pname in binding.ports:
         if contract.port(pname) is None:
             report.error("mechanism.port_unknown", f"contract has no port '{pname}'", ref)
@@ -381,6 +397,11 @@ def validate_model(
 
         report, _ = compile_population_model(model, registry)
         return report
+    if representation is Representation.UNIT_POPULATION:
+        from vitalis.simulation.units.compiler import compile_unit_model
+
+        report, _ = compile_unit_model(model, registry)
+        return report
     report, _ = _compile(model, registry, representation, {}, {})
     if model.bridges:
         report.error(
@@ -404,8 +425,8 @@ def compile_model(
     ``parameter_overrides`` keys are ``"<binding label or id>.<parameter>"``;
     ``initial_overrides`` keys are ``"<entity name or id>[:<variable>]"``.
     """
-    if representation is Representation.CELL_POPULATION:
-        raise ValueError("use vitalis.simulation.factory.compile_for for cell populations")
+    if representation in (Representation.CELL_POPULATION, Representation.UNIT_POPULATION):
+        raise ValueError("use vitalis.simulation.factory.compile_for for cell and unit populations")
     report, compiled = _compile(
         model, registry, representation, parameter_overrides or {}, initial_overrides or {}
     )

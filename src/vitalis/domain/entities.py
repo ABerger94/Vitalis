@@ -12,7 +12,15 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from vitalis.domain.evidence import EvidenceStatus
 from vitalis.domain.identifiers import new_id, utc_now
@@ -113,6 +121,13 @@ class Property(BaseModel):
         return v
 
 
+class StateKind(StrEnum):
+    #: A real-valued quantity (amount, concentration, volume, ...).
+    CONTINUOUS = "continuous"
+    #: One of a fixed set of named states (e.g. the phases of a hair follicle cycle).
+    CATEGORICAL = "categorical"
+
+
 class StateVariableSpec(BaseModel):
     """Declares a state variable an entity carries during simulation."""
 
@@ -122,6 +137,36 @@ class StateVariableSpec(BaseModel):
     description: str | None = None
     unit: str | None = None  # declared/preferred unit; dimension is checked at compile time
     non_negative: bool = True
+    #: Continuous (the default) or categorical. Omitted from the saved document when
+    #: continuous, so existing models keep their content hashes.
+    kind: StateKind = StateKind.CONTINUOUS
+    #: The allowed values of a categorical variable, in their canonical order. Omitted
+    #: when unset.
+    values: tuple[str, ...] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_defaults(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if self.kind is StateKind.CONTINUOUS:
+            data.pop("kind", None)
+        if self.values is None:
+            data.pop("values", None)
+        return data
+
+    @model_validator(mode="after")
+    def _check_kind(self) -> StateVariableSpec:
+        if self.kind is StateKind.CATEGORICAL:
+            if not self.values or len(self.values) < 2:
+                raise ValueError("a categorical state variable needs at least two values")
+            if len(set(self.values)) != len(self.values):
+                raise ValueError("categorical values must be unique")
+            if any(not v or not v.strip() for v in self.values):
+                raise ValueError("categorical values must be non-empty names")
+            if self.unit is not None:
+                raise ValueError("a categorical state variable has no unit")
+        elif self.values is not None:
+            raise ValueError("only categorical state variables declare values")
+        return self
 
 
 class BiologicalEntity(BaseModel):

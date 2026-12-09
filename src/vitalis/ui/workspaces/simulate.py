@@ -31,9 +31,8 @@ from PySide6.QtWidgets import (
 from vitalis.application.experiments import ExperimentCondition, ExperimentDefinition
 from vitalis.application.parsing import parse_intervention, parse_overrides
 from vitalis.application.workers import ExperimentWorker, WorkerEvent
-from vitalis.domain.entities import EntityType
 from vitalis.domain.representation import Representation
-from vitalis.simulation.factory import DEFAULT_SOLVER
+from vitalis.simulation.factory import DEFAULT_SOLVER, suggested_representation
 from vitalis.simulation.solvers import SolverConfiguration, SolverKind
 from vitalis.ui.state import AppState
 from vitalis.ui.widgets import heading, hint
@@ -103,7 +102,7 @@ class SimulateWorkspace(QWidget):
         self.interval.setDecimals(3)
         self.interval.setValue(0.5)
         self.time_unit = QComboBox()
-        self.time_unit.addItems(["s", "min", "h", "day"])
+        self.time_unit.addItems(["s", "min", "h", "day", "week", "month", "year"])
         self.coupling = QDoubleSpinBox()
         self.coupling.setRange(0.0, 1e9)
         self.coupling.setDecimals(4)
@@ -202,6 +201,8 @@ class SimulateWorkspace(QWidget):
         self.solver_kind.setCurrentIndex(self.solver_kind.findData(kind.value))
         if rep is Representation.CELL_POPULATION and self.time_unit.currentText() == "s":
             self.time_unit.setCurrentText("h")
+        if rep is Representation.UNIT_POPULATION and self.time_unit.currentText() in ("s", "min"):
+            self.time_unit.setCurrentText("day")
         self.coupling.setEnabled(rep is Representation.CELL_POPULATION)
 
     def _sync_representation(self) -> None:
@@ -213,13 +214,11 @@ class SimulateWorkspace(QWidget):
             model = self.state.project.load_model(*data)
         except Exception:
             return
-        has_population = any(e.entity_type == EntityType.POPULATION for e in model.graph.entities)
+        suggested = suggested_representation(model)
+        populations = (Representation.CELL_POPULATION, Representation.UNIT_POPULATION)
         current = Representation(self.representation.currentData())
-        if has_population != (current is Representation.CELL_POPULATION):
-            rep = (
-                Representation.CELL_POPULATION if has_population else (Representation.CONCENTRATION)
-            )
-            self.representation.setCurrentIndex(self.representation.findData(rep.value))
+        if suggested is not current and (suggested in populations or current in populations):
+            self.representation.setCurrentIndex(self.representation.findData(suggested.value))
 
     def refresh(self) -> None:
         self.model_box.clear()
