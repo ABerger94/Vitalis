@@ -1,0 +1,26 @@
+# Data ownership: which representation is authoritative
+
+The spec (§13.2) requires that no scientific data be duplicated between JSON and SQLite
+without a defined owner. Each data type has exactly one authoritative store. Any other
+copy is an index that carries the owner's content hash, so drift is detected rather
+than silently tolerated.
+
+| Data | Authoritative store | Other copies | Integrity check |
+|---|---|---|---|
+| Project identity, format version | `project.json` | — | format/version check on open |
+| Model content (graph, bindings, initial conditions, evidence) | `models/<id>/v<n>.json` | `models` table row (id, version, name, **content_hash**, path) | hash recomputed on every load |
+| Experiment definition | `experiments/<id>/definition.json` | `experiments` table row (**config_hash**, parent) | hash recomputed on every load |
+| Run record (seed, versions, solver, provenance, result hash) | `runs.record_json` in `project.db` | indexed columns for querying | Pydantic validation |
+| Observation data | `experiments/<id>/results/<run>.parquet` | — | data hash in file metadata **and** in run record |
+| Audit trail | `audit_log` table | — | append-only by convention |
+
+Rules:
+
+1. **Write order:** the document or Parquet file is written atomically (temp file →
+   fsync → rename) *before* the database row that references it is inserted inside a
+   transaction. A crash therefore leaves at worst an unreferenced file, never a dangling
+   reference.
+2. **Immutability:** a `(model id, version)` or experiment id can only ever map to one
+   content hash. New content needs a new version, or a branch.
+3. **Volatile fields** (`created_at`, `updated_at`, `imported_at`) are excluded from
+   content hashes. Hashes identify scientific content, not edit times.
