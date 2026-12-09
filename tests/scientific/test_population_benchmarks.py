@@ -672,3 +672,61 @@ def test_first_order_stochastic_decay_matches_binomial_ensemble() -> None:
     other_seed = create_simulation(compiled, config, seed=2027).run()
     assert replay_a.data_hash() == replay_b.data_hash()
     assert replay_a.data_hash() != other_seed.data_hash()
+
+
+def test_deterministic_decay_matches_stochastic_ensemble_mean() -> None:
+    """The ODE concentration trajectory is the large-copy-number SSA ensemble limit.
+
+    A 1 mM solution in a 10 aL reference volume contains about 6,022 molecules.
+    The two representations therefore use matched initial conditions after converting
+    concentration to molecule count; the deterministic curve is compared with the
+    replicated SSA mean using the exact binomial standard error at each observation.
+    """
+    n0, rate, t_end, replicates = 6022, 0.5, 4.0, 80
+
+    def decay_model(initial: Q, name: str) -> ModelDefinition:
+        model = ModelDefinition(name)
+        substrate = model.graph.add_entity(
+            BiologicalEntity(entity_type=EntityType.METABOLITE, name="A")
+        )
+        model.add_binding(
+            mass_action("A degradation", [(substrate, 1)], [], Q(rate, "1/h"))
+        )
+        model.set_initial(substrate.id, initial)
+        return model
+
+    registry = default_registry()
+    deterministic = compile_for(
+        decay_model(Q(1.0, "mM"), "deterministic decay"),
+        registry,
+        Representation.CONCENTRATION,
+    )
+    stochastic = compile_for(
+        decay_model(Q(n0, "molecules"), "stochastic decay"),
+        registry,
+        Representation.COUNT,
+    )
+    ode_config = SolverConfiguration(
+        kind=SolverKind.ODE, t_end=t_end, observation_interval=0.2, time_unit="h"
+    )
+    ssa_config = SolverConfiguration(
+        kind=SolverKind.STOCHASTIC_SSA, t_end=t_end, observation_interval=0.2, time_unit="h"
+    )
+    ode_result = create_simulation(deterministic, ode_config, seed=1).run()
+    assert ode_result.status is SimulationStatus.COMPLETED, ode_result.validation
+
+    ensemble = np.stack(
+        [
+            create_simulation(stochastic, ssa_config, seed=seed).run().series("A")
+            for seed in range(replicates)
+        ]
+    )
+    expected = n0 * np.exp(-rate * ode_result.times)
+    expected_sd = np.sqrt(n0 * np.exp(-rate * ode_result.times) * (
+        1.0 - np.exp(-rate * ode_result.times)
+    ))
+    standard_error = expected_sd / math.sqrt(replicates)
+
+    np.testing.assert_allclose(ode_result.times, np.arange(0.0, t_end + 0.1, 0.2))
+    np.testing.assert_allclose(ode_result.series("A"), np.exp(-rate * ode_result.times), rtol=1e-7)
+    assert np.all(np.abs(ensemble.mean(axis=0) - expected) < 5.0 * standard_error + 1.0)
