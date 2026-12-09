@@ -46,6 +46,7 @@
 - [x] Add an analytic Michaelis–Menten uptake/depletion trajectory benchmark.
 - [x] Add analytic first- and second-order mass-action decay benchmarks.
 - [x] Add an analytic passive-transport equilibration benchmark.
+- [ ] Add deterministic-versus-stochastic ensemble comparisons for systems with known moment equations.
 - [x] Add a first-order mass-action SSA ensemble benchmark against the exact binomial survivor mean and variance, including seeded replay checks.
 - [ ] Add cross-representation checks where the deterministic model is the appropriate ensemble limit.
 - [ ] Document benchmark equations, assumptions, tolerances, and expected statistical bounds.
