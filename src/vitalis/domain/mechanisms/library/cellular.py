@@ -343,6 +343,12 @@ class CellGrowth(ContinuousCellRule):
                     )
                 else:
                     cls._require_species_dims(report, setup, name, substrate[0], q.parsed_unit)
+                    if name == "ks" and q.value <= 0:
+                        report.error(
+                            "mechanism.parameter_out_of_bounds",
+                            "parameter 'ks' must be strictly positive when a substrate is bound",
+                            setup.binding_ref,
+                        )
         else:
             for name in ("ks", "cost"):
                 if name in setup.parameters:
@@ -428,13 +434,20 @@ class CellDivision(CellEventMechanism):
     @classmethod
     def validate_specific(cls, setup: MechanismSetup) -> ValidationReport:
         report = ValidationReport()
+        threshold = setup.parameters["volume_threshold"]
         Mechanism.require_dimensions(
             report,
             setup,
             "volume_threshold",
-            setup.parameters["volume_threshold"].parsed_unit,
+            threshold.parsed_unit,
             _VOLUME,
         )
+        if threshold.value <= 0:
+            report.error(
+                "mechanism.parameter_out_of_bounds",
+                "parameter 'volume_threshold' must be strictly positive",
+                setup.binding_ref,
+            )
         return report
 
     def initialize(self) -> None:
