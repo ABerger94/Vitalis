@@ -506,3 +506,37 @@ def test_michaelis_menten_uptake_matches_analytic_depletion_curve() -> None:
     np.testing.assert_allclose(lhs, integrated_rate, rtol=1e-6, atol=1e-9)
     assert np.all(np.diff(external_series) < 0)
     assert np.all(external_series > 0)
+
+
+def test_passive_transport_matches_analytic_compartment_equilibration() -> None:
+    """Two well-mixed compartments equilibrate exponentially while conserving amount."""
+    model, pop, cell, env = population_scaffold(
+        "passive_reference", environment_volume=Q(0.05, "nL")
+    )
+    assert env is not None
+    external, internal = species(model, env, "Signal"), species(model, cell, "Signal_in")
+    model.add_binding(
+        cellular(
+            "passive transport",
+            PASSIVE,
+            {
+                "external": [PortBinding(entity_id=external.id)],
+                "internal": [PortBinding(entity_id=internal.id)],
+            },
+            rate=Q(2.0, "1/h"),
+        )
+    )
+    n_cells, cell_volume, external_0, internal_0 = 10, 50.0, 1.0, 0.0
+    model.set_initial(pop.id, Q(n_cells, "cells"), "count")
+    model.set_initial(cell.id, Q(cell_volume, "fL"), "volume")
+    model.set_initial(external.id, Q(external_0, "mM"))
+    model.set_initial(internal.id, Q(internal_0, "mM"))
+
+    result = run(model, t_end=3.0, interval=0.1)
+    env_volume_fl = 50_000.0
+    alpha = n_cells * cell_volume / env_volume_fl
+    equilibrium = (external_0 + alpha * internal_0) / (1.0 + alpha)
+    difference = (external_0 - internal_0) * np.exp(-2.0 * (1.0 + alpha) * result.times)
+    expected_external = equilibrium + alpha / (1.0 + alpha) * difference
+    np.testing.assert_allclose(result.series("Signal"), expected_external, rtol=1e-6, atol=1e-9)
+    np.testing.assert_allclose(result.final("Signal"), equilibrium, rtol=1e-5)
