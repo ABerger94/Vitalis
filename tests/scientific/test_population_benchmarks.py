@@ -383,7 +383,9 @@ def test_dynamic_bridge_outputs_must_respect_target_parameter_domain(
         seed=1,
     )
     bridge = next(b for b in compiled.bridges if b.target_parameter == "mu_max")
-    bridge.mapping = lambda x: np.full(np.asarray(x).shape, invalid_value)  # type: ignore[assignment]
+    object.__setattr__(
+        bridge, "mapping", lambda x: np.full(np.asarray(x).shape, invalid_value)
+    )
     growth = next(rule for rule in compiled.rules if rule.setup.binding_ref == "growth")
     with pytest.raises(ValueError, match=message):
         simulation._params(growth, compiled.x0.reshape(1, -1), compiled.env0)
