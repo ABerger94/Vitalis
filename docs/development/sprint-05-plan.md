@@ -42,9 +42,9 @@
 
 ## Workstream 3 — Scientific reference benchmarks
 
-- [ ] Add analytic steady-state and transient benchmarks for gene activation and repression.
+- [x] Add closed-form Hill activation and repression trajectory benchmarks with a fixed regulator.
 - [x] Add an analytic Michaelis–Menten uptake/depletion trajectory benchmark.
-- [ ] Add analytic mass-action trajectory benchmarks.
+- [x] Add analytic first- and second-order mass-action decay benchmarks.
 - [x] Add an analytic passive-transport equilibration benchmark.
 - [ ] Add deterministic-versus-stochastic ensemble comparisons for systems with known moment equations.
 - [ ] Add cross-representation checks where the deterministic model is the appropriate ensemble limit.
@@ -101,3 +101,6 @@ Sprint 5 is complete when:
 - Added a fixed-volume, well-mixed population benchmark for saturable membrane uptake. The observed external substrate trajectory is checked against the integrated Michaelis–Menten depletion identity, rather than against another numerical solver.
 
 - Added a two-compartment passive-transport reference case with a closed-form exponential relaxation and volume-weighted equilibrium.
+
+- Added first-order and second-order mass-action decay tests against closed-form concentration trajectories.
+- Added Hill activation and repression tests against their closed-form constant-regulator synthesis rates and resulting product trajectories.
