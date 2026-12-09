@@ -114,12 +114,17 @@ from vitalis.biology.cellular.examples import build_resource_limited_population
 from vitalis.simulation.factory import compile_for, create_simulation
 
 model = build_resource_limited_population()  # glucose -> ATP -> (bridges) growth, death
-compiled = compile_for(model, default_registry(), Representation.CELL_POPULATION,
-                       parameter_overrides={"glycolysis.k": Q(0.4, "1/h")})
-config = SolverConfiguration(kind=SolverKind.AGENT_BASED, t_end=48,
-                             observation_interval=0.5, time_unit="h")
+compiled = compile_for(
+    model,
+    default_registry(),
+    Representation.CELL_POPULATION,
+    parameter_overrides={"glycolysis.k": Q(0.4, "1/h")},
+)
+config = SolverConfiguration(
+    kind=SolverKind.AGENT_BASED, t_end=48, observation_interval=0.5, time_unit="h"
+)
 result = create_simulation(compiled, config, seed=1).run()
 print(result.series("Cells.count").max(), result.metadata["bridges"][0]["mapping"])
-lineage = result.agents.lineage            # parent, generation, birth, fate, cause per cell
-cells = result.agents.cells_at(12.0)       # per-cell state at t = 12 h
+lineage = result.agents.lineage  # parent, generation, birth, fate, cause per cell
+cells = result.agents.cells_at(12.0)  # per-cell state at t = 12 h
 ```
