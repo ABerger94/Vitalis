@@ -304,6 +304,12 @@ class PopulationSimulation:
         self, X: np.ndarray, env: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         m = self.model
+        if not np.all(np.isfinite(X)) or not np.all(np.isfinite(env)):
+            raise SolverError("population state contains non-finite values before derivative evaluation")
+        if X.shape[0] and np.any(X[:, m.volume_index] <= 0):
+            raise SolverError("cell volume must remain strictly positive")
+        if m.env_variables and (not np.isfinite(m.env_volume) or m.env_volume <= 0):
+            raise SolverError("environment volume must remain finite and strictly positive")
         dX = np.zeros_like(X)
         denv = np.zeros_like(env)
         if m.cell_reactions and X.shape[0]:
