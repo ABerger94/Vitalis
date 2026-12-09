@@ -344,3 +344,68 @@ into this branch. Its A7 implications are carried forward:
 
 **Next:** A6 (effluvium, injury and scarring modules, and fibrosis).
 - Merged to `main` as PR #10 (2026-12-09).
+
+## A6 — Effluvium, injury, scarring and fibrosis
+
+### A6 code (2026-12-09)
+
+**Fibrosis library** (`domain/mechanisms/library/fibrosis.py`): environment rules
+(decision D8), each normalized to 1 at the fibrotic reference:
+- `tgf_beta_signalling`, `fibroblast_activation`, `ecm_remodelling` (net ECM = production
+  / degradation), `niche_injury`.
+- Anti-fibrotic levers: TGF-β blockade, raised MMP degradation, niche protection.
+
+**Decision D9** (`decisions.md`): reversibility lives in the follicle state machine, not
+in environment dynamics. Reversible change = a state with a path back to the cycle;
+permanent change = an absorbing state with no exit. The library stays quasi-steady and
+memoryless; the environment is unchanged (D4/D8), so existing models stay bit-identical.
+
+**Scarring module** (`biology/hair/diseases/scarring.py`, `models/scarring.md`):
+- states `inflamed` and `niche_damaged` (reversible) and `scarred` (absorbing);
+- rates bridged from the fibrosis signals; two subtypes (`lymphocytic`, `neutrophilic`)
+  as distinct rate configurations (R28);
+- the four research outcomes reported **separately** (`OutcomeClasses`): prevent damage,
+  preserve survivors, restore viable follicles, and regenerate lost ones — the last is
+  **0 by construction** (absorbing state), never merged into a score.
+
+**Injury module** (`biology/hair/diseases/injury.py`, `models/injury.md`):
+- anagen effluvium: `injured_matrix` (reversible) and `lost` (absorbing, = secondary
+  fibrosis);
+- scenarios `toxic_insult` (transient, full recovery) and `traction` (sustained, partly
+  permanent); extensible injury-mechanism interface over two inputs.
+
+**Reproduced disease-associated behavior** (exit gate — reproduce ≥1 behavior or a
+documented failure analysis):
+- scarring: progressive, irreversible loss untreated; neutrophilic more destructive than
+  lymphocytic; early anti-inflammatory prevents damage but cannot reverse scarring;
+  viable follicles recover while scarred do not.
+- injury: toxic pulse → ~70% peak shedding then full recovery; shedding is prompt
+  (~3 days) while the hair-loss peak lags months (regrowth cycle); traction → ~35%
+  permanent loss; `persistence` = 0 loses no follicle.
+
+**References** R28–R33 added (Europe PMC bibliographic verification; abstracts only;
+directions/natural history only, every rate an assumption).
+
+**Tests.**
+- `tests/scientific/test_scarring.py` (9): progressive/irreversible loss, intervention
+  prevents but cannot reverse, healthy start matches A2 with disease states empty, exact
+  fibrosis-rule oracle, viable recovery vs frozen scarred, subtype contrast, the four
+  outcomes with regeneration zero, derived-intervention rejection, bit-identical resume.
+- `tests/scientific/test_injury.py` (7): reversible toxic effluvium, permanent traction
+  loss, prompt shedding with delayed regrowth, healthy baseline, persistence switch,
+  absorbing `lost`, bit-identical resume.
+- `tests/unit/test_fibrosis_rules.py` (5): registration, normalization, zero without
+  drive, anti-fibrotic levers, optional ports.
+- A2/A3/A4/A5 digests and suites unchanged.
+
+**Deviations from the plan:**
+- Fibrosis is quasi-steady, not an integrated ECM mass (D9); persistence is a follicle
+  state.
+- No explicit immune populations in scarring; subtypes are rate configurations (the
+  lymphocytic subtype could later be driven by the A5 immune library).
+- The injury `lost` state is a single absorbing transition, not the full fibrosis
+  pathway; the two modules compose for mechanistic secondary fibrosis.
+
+**Next:** A7 (evidence ingestion and calibration), carrying the findings-note lessons
+(anchor/band the AGA threshold; do not tune to C2 then cite C2; TE recovery candidates
+stay not adopted until registered as held-out targets).

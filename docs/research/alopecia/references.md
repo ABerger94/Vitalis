@@ -48,6 +48,12 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
 | R25 | Ito T, Ito N, Bettermann A, Tokura Y, Takigawa M, Paus R. *Collapse and restoration of MHC class-I-dependent immune privilege: exploiting the human hair follicle as a model.* Am J Pathol 2004;164(2):623–634. | Primary (human follicles, organ culture) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1016/S0002-9440(10)63151-3 · PMID 14742267 · PMCID PMC1602279 |
 | R26 | Dai Z, Xing L, Cerise J, et al. *CXCR3 Blockade Inhibits T Cell Migration into the Skin and Prevents Development of Alopecia Areata.* J Immunol 2016;197(4):1089–1099. | Primary (mouse; human and mouse profiling) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.4049/jimmunol.1501798 · PMID 27412416 · PMCID PMC5031416 |
 | R27 | Ito T, Ito N, Saathoff M, Bettermann A, Takigawa M, Paus R. *Interferon-gamma is a potent inducer of catagen-like changes in cultured human anagen hair follicles.* Br J Dermatol 2005;152(4):623–631. | Primary (human follicles, organ culture) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1111/j.1365-2133.2005.06453.x · PMID 15840090 |
+| R28 | Harries MJ, Paus R. *The pathogenesis of primary cicatricial alopecias.* Am J Pathol 2010;177(5):2152–2162. | Review (human) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.2353/ajpath.2010.100454 · PMID 20889564 · PMCID PMC2966773 |
+| R29 | Karnik P, Tekeste Z, McCormick TS, et al. *Hair follicle stem cell-specific PPARgamma deletion causes scarring alopecia.* J Invest Dermatol 2009;129(5):1243–1257. | Primary (mouse) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1038/jid.2008.369 · PMID 19052558 · PMCID PMC3130601 |
+| R30 | Meng XM, Nikolic-Paterson DJ, Lan HY. *TGF-β: the master regulator of fibrosis.* Nat Rev Nephrol 2016;12(6):325–338. | Review (cross-organ) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1038/nrneph.2016.48 · PMID 27108839 |
+| R31 | Hinz B, Phan SH, Thannickal VJ, et al. *The myofibroblast: one function, multiple origins.* Am J Pathol 2007;170(6):1807–1816. | Review (cell biology) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.2353/ajpath.2007.070112 · PMID 17525249 · PMCID PMC1899462 |
+| R32 | Paus R, Haslam IS, Sharov AA, Botchkarev VA. *Pathobiology of chemotherapy-induced hair loss.* Lancet Oncol 2013;14(2):e50–e59. | Review (human) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1016/S1470-2045(12)70553-3 · PMID 23369683 |
+| R33 | Billero V, Miteva M. *Traction alopecia: the root of the problem.* Clin Cosmet Investig Dermatol 2018;11:149–159. | Review (human) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.2147/CCID.S137296 · PMID 29670386 · PMCID PMC5896661 |
 
 ### Notes from verification
 
@@ -111,4 +117,11 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
   assumption. R9 and R26 are mouse mechanism studies, and R25 and R27 are human organ
   culture. Each carries a transfer annotation on the citing binding. R9 keeps the
   owner's PubMed verification.
+- **R28–R33 (2026-12-09, A6):** identifiers checked in Europe PMC by the AI assistant;
+  only abstracts were read. They are cited by the scarring and injury models
+  (`models/scarring.md`, `models/injury.md`) for *directions* and natural history only;
+  every rate is an assumption. R29 is a mouse genetic model; R30 and R31 are cross-organ
+  fibrosis biology generalized to scalp; R28, R32 and R33 are human reviews used for
+  framing and timing. Each carries a species- or organ-transfer annotation on the citing
+  binding. None is a parameter source or a validation target.
 

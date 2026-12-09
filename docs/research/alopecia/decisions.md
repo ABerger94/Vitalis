@@ -208,3 +208,35 @@ exits are unchanged (same weights, same draws).
 Environment variables would then need their own dynamics, which D4 excludes today. A
 module needing that should revisit D4 and D8 together.
 
+## D9 — Fibrosis reversibility lives in follicle state, not in environment dynamics (decided 2026-12-09, implementer default for A6)
+
+Recorded by the implementer under the plan's rules; the owner may revise it.
+
+The A6 modules must represent the key clinical fact that transient inflammatory or
+injury change is reversible while fibrotic/scarring loss is permanent. The environment
+in this engine is externally driven and shared, and its derived variables are
+quasi-steady (D4, D8): it has no dynamics of its own, so an accumulating ECM mass with
+hysteresis cannot live there.
+
+**Decision.** Reversibility is a property of the **follicle state machine**, not of the
+signals. A reversible change is a follicle state with a path back to the cycle
+(`inflamed`, `niche_damaged`, `injured_matrix`); a permanent change is an **absorbing**
+follicle state with no exit (`scarred`, `lost`). The fibrosis library (quasi-steady, like
+the immune library) supplies the *instantaneous* drives — net ECM accumulation, niche
+injury — that set the rate into the absorbing state; it carries no memory. The engine
+already treats a state with no exit as absorbing (`transition.absorbing_state`), and the
+stationary start leaves it empty when the disease is off, so no engine change is needed
+and existing models stay bit-identical.
+
+**Consequences.**
+- "Regeneration of destroyed follicles" is **structurally zero** in these models: there
+  is no transition out of the absorbing state. This is reported as a hard zero, never
+  blended into the other outcomes.
+- Persistence depends on the follicle having crossed into the absorbing state, not on any
+  environment variable staying high. Suppressing an input stops *new* entry but cannot
+  undo what has scarred.
+
+**Would change if:** the project needs ECM mass with genuine hysteresis (a variable that
+stays high after its driver falls). That needs environment dynamics, which D4/D8 exclude
+today; a module needing it should revisit D4, D8 and D9 together.
+

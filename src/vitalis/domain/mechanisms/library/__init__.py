@@ -7,6 +7,12 @@ from vitalis.domain.mechanisms.library.cellular import (
     MembraneUptake,
     PassiveTransport,
 )
+from vitalis.domain.mechanisms.library.fibrosis import (
+    EcmRemodelling,
+    FibroblastActivation,
+    NicheInjury,
+    TgfBetaSignalling,
+)
 from vitalis.domain.mechanisms.library.immune import (
     CytotoxicActivity,
     InterferonResponse,
@@ -61,6 +67,10 @@ BUILTIN_MECHANISMS = (
     InterferonResponse,
     CytotoxicActivity,
     PrivilegeRestoration,
+    TgfBetaSignalling,
+    FibroblastActivation,
+    EcmRemodelling,
+    NicheInjury,
 )
 
 __all__ = [
@@ -75,6 +85,8 @@ __all__ = [
     "CellGrowth",
     "ConstantHazardTransition",
     "CytotoxicActivity",
+    "EcmRemodelling",
+    "FibroblastActivation",
     "FixedDurationTransition",
     "HillActivation",
     "HillRepression",
@@ -86,8 +98,10 @@ __all__ = [
     "MichaelisMentenReaction",
     "MichaelisMentenVmaxReaction",
     "Miniaturization",
+    "NicheInjury",
     "PapillaResponse",
     "PassiveTransport",
     "PrivilegeRestoration",
     "ReceptorActivation",
+    "TgfBetaSignalling",
 ]
