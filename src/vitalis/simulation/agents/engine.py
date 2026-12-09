@@ -336,6 +336,11 @@ class PopulationSimulation:
                 np.asarray(self._params(m.division, X, env)["volume_threshold"], dtype=float),
                 (X.shape[0],),
             )
+            if not np.all(np.isfinite(threshold)) or np.any(threshold <= 0):
+                raise ValueError(
+                    "division volume_threshold must remain finite and strictly positive "
+                    "for every cell, including dynamically bridged values"
+                )
             div = -m.division.trigger(ctx, self._params(m.division, X, env)) / threshold
         else:
             div = np.full(X.shape[0], np.inf)
