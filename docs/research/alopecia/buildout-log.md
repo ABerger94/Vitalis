@@ -31,6 +31,16 @@ identifiers are in [references.md](references.md). No evidence assessment yet.
 
 ## A2 — Healthy follicle cycle and telogen effluvium
 
-*In progress.* Next: Phase 0 deliverables 0.1 (`follicle-cycle-spec.md`) and 0.3
-(`validation-targets.md`), with parameter values taken only from sources whose text has
-been read, then `decisions.md` (D1–D5).
+*In progress.*
+
+- Phase 0 drafts: [follicle-cycle-spec.md](follicle-cycle-spec.md) (0.1) and
+  [validation-targets.md](validation-targets.md) (0.3, not frozen); decisions D1, D3–D5
+  recorded in [decisions.md](decisions.md); D2 open.
+- **D1 changed the plan's default reasoning:** primary human sources (R2; Courtois
+  1994/1995) describe a latency (kenogen) phase between shedding and the next anagen,
+  lengthened in AGA and ageing. Shedding is an event; latency is a phase.
+- **Blocker (data):** per-phase human duration data are in full texts that are not
+  readable from this environment (R2, Courtois 1994/1995, R1 are not open access).
+  Two target candidates found (Friedel 1989, abstract). The owner can unblock this by
+  supplying the full texts. Engine, mechanism and test work in A2 proceeds with
+  parameters marked as assumptions.
