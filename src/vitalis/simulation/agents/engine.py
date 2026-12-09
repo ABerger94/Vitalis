@@ -762,6 +762,8 @@ class PopulationSimulation:
             )
             if not sol.success:
                 raise SolverError(f"integration failed after t={t:g} s: {sol.message}")
+            if not np.all(np.isfinite(sol.y)):
+                raise SolverError(f"integrator returned non-finite state values after t={t:g} s")
             if sol.status == 1:  # a cell event
                 t_event = float(sol.t_events[0][0])
                 z_event = sol.y_events[0][0]
