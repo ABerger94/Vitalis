@@ -320,6 +320,14 @@ class PopulationSimulation:
         dH = np.zeros(X.shape[0])
         for death in m.deaths:
             dH += death.hazard(ctx, self._params(death, X, env))
+        if not np.all(np.isfinite(dX)):
+            raise SolverError("cell derivatives contain non-finite values")
+        if not np.all(np.isfinite(dH)):
+            raise SolverError("integrated death-hazard derivatives contain non-finite values")
+        if not np.all(np.isfinite(denv)):
+            raise SolverError("environment derivatives contain non-finite values")
+        if np.any(dH < 0):
+            raise SolverError("death-hazard derivatives must be non-negative")
         return dX, dH, denv
 
     def _pack(self, p: Population) -> np.ndarray:
@@ -708,9 +716,23 @@ class PopulationSimulation:
             def rhs(t_: float, z: np.ndarray, n: int = n) -> np.ndarray:
                 interrupt(t_)
                 self.stats["rhs_evaluations"] += 1
-                X, _H, env = self._unpack(z, n)
-                dX, dH, denv = self._derivatives(X, env)
-                return np.concatenate([(dX / self._cell_scale).ravel(), dH, denv / self._env_scale])
+                if not np.all(np.isfinite(z)):
+                    raise SolverError(f"integrator state contains non-finite values at t={t_:g} s")
+                X, H, env = self._unpack(z, n)
+                if not np.all(np.isfinite(X)) or not np.all(np.isfinite(env)) or not np.all(np.isfinite(H)):
+                    raise SolverError(f"unpacked state contains non-finite values at t={t_:g} s")
+                if n and np.any(X[:, self.model.volume_index] <= 0):
+                    raise SolverError(f"cell volume became non-positive at t={t_:g} s")
+                try:
+                    dX, dH, denv = self._derivatives(X, env)
+                except ValueError as exc:
+                    raise SolverError(f"invalid runtime parameter or bridge at t={t_:g} s: {exc}") from exc
+                packed = np.concatenate(
+                    [(dX / self._cell_scale).ravel(), dH, denv / self._env_scale]
+                )
+                if not np.all(np.isfinite(packed)):
+                    raise SolverError(f"packed derivatives contain non-finite values at t={t_:g} s")
+                return packed
 
             def event(t_: float, z: np.ndarray, n: int = n, E: np.ndarray = E) -> float:
                 if n == 0:
@@ -789,8 +811,13 @@ class PopulationSimulation:
 
     def _validate_final(self, p: Population) -> ValidationReport:
         report = ValidationReport()
-        if not np.all(np.isfinite(p.X)) or not np.all(np.isfinite(p.env)):
-            report.error("state.non_finite", "non-finite values in the final state")
+        if (
+            not np.all(np.isfinite(p.X))
+            or not np.all(np.isfinite(p.env))
+            or not np.all(np.isfinite(p.H))
+            or not np.all(np.isfinite(p.E))
+        ):
+            report.error("state.non_finite", "non-finite values in the final population state")
             return report
         tol = -1e-9
         scaled_x = p.X / self._cell_scale
