@@ -12,7 +12,8 @@ from vitalis.graph.serialization import VOLATILE_KEYS
 
 class Change(BaseModel):
     kind: str  # added | removed | changed
-    section: str  # entity | relationship | evidence | binding | initial_condition | model
+    #: entity | relationship | evidence | binding | bridge | initial_condition | model
+    section: str
     subject: str
     details: list[str] = Field(default_factory=list)
 
@@ -88,6 +89,8 @@ def diff_models(old: ModelDefinition, new: ModelDefinition) -> ModelDiff:
         if section == "binding":
             name = item.get("label") or item["id"]
             return f"'{name}' ({item['mechanism_key']}@{item['mechanism_version']})"
+        if section == "bridge":
+            return f"'{item.get('label') or item['id']}'"
         if section == "initial_condition":
             return f"'{names.get(item['entity_id'], item['entity_id'])}.{item['variable']}'"
         return f"'{item.get('title') or item['id']}'"
@@ -97,6 +100,7 @@ def diff_models(old: ModelDefinition, new: ModelDefinition) -> ModelDiff:
         ("relationship", da["graph"]["relationships"], db["graph"]["relationships"], "id"),
         ("evidence", da["graph"]["evidence"], db["graph"]["evidence"], "id"),
         ("binding", da["bindings"], db["bindings"], "id"),
+        ("bridge", da.get("bridges", []), db.get("bridges", []), "id"),
     ]
     for section, items_a, items_b, key in sections:
         ma, mb = {i[key]: i for i in items_a}, {i[key]: i for i in items_b}

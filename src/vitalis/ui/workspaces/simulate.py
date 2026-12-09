@@ -31,7 +31,9 @@ from PySide6.QtWidgets import (
 from vitalis.application.experiments import ExperimentCondition, ExperimentDefinition
 from vitalis.application.parsing import parse_intervention, parse_overrides
 from vitalis.application.workers import ExperimentWorker, WorkerEvent
+from vitalis.domain.entities import EntityType
 from vitalis.domain.representation import Representation
+from vitalis.simulation.factory import DEFAULT_SOLVER
 from vitalis.simulation.solvers import SolverConfiguration, SolverKind
 from vitalis.ui.state import AppState
 from vitalis.ui.widgets import heading, hint
@@ -91,6 +93,7 @@ class SimulateWorkspace(QWidget):
         for k in SolverKind:
             self.solver_kind.addItem(k.value, k.value)
         self.representation.currentIndexChanged.connect(self._sync_solver)
+        self.model_box.currentIndexChanged.connect(self._sync_representation)
         self.t_end = QDoubleSpinBox()
         self.t_end.setRange(1e-6, 1e9)
         self.t_end.setDecimals(3)
@@ -184,8 +187,27 @@ class SimulateWorkspace(QWidget):
     # -------------------------------------------------------------------------------
     def _sync_solver(self) -> None:
         rep = Representation(self.representation.currentData())
-        kind = SolverKind.ODE if rep is Representation.CONCENTRATION else SolverKind.STOCHASTIC_SSA
+        kind = DEFAULT_SOLVER[rep]
         self.solver_kind.setCurrentIndex(self.solver_kind.findData(kind.value))
+        if rep is Representation.CELL_POPULATION and self.time_unit.currentText() == "s":
+            self.time_unit.setCurrentText("h")
+
+    def _sync_representation(self) -> None:
+        """Cell-population models default to the agent-based representation."""
+        data = self.model_box.currentData()
+        if data is None or self.state.project is None:
+            return
+        try:
+            model = self.state.project.load_model(*data)
+        except Exception:
+            return
+        has_population = any(e.entity_type == EntityType.POPULATION for e in model.graph.entities)
+        current = Representation(self.representation.currentData())
+        if has_population != (current is Representation.CELL_POPULATION):
+            rep = (
+                Representation.CELL_POPULATION if has_population else (Representation.CONCENTRATION)
+            )
+            self.representation.setCurrentIndex(self.representation.findData(rep.value))
 
     def refresh(self) -> None:
         self.model_box.clear()

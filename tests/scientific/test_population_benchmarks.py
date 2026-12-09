@@ -1,0 +1,257 @@
+"""Scientific benchmarks for the agent-based cell-population engine (MVP criteria 7-10).
+
+Each test checks the engine against a result that is known exactly or statistically.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from vitalis.biology.cellular.examples import (
+    DEATH,
+    DIVISION,
+    GROWTH,
+    UPTAKE,
+    build_resource_limited_population,
+    cellular,
+    population_scaffold,
+    species,
+)
+from vitalis.domain.mechanisms import default_registry
+from vitalis.domain.model import ModelDefinition, PortBinding
+from vitalis.domain.representation import Representation
+from vitalis.domain.units import Q
+from vitalis.simulation.factory import compile_for, create_simulation
+from vitalis.simulation.lifecycle import SimulationStatus
+from vitalis.simulation.results import SimulationResult
+from vitalis.simulation.solvers.base import SolverConfiguration, SolverKind
+
+pytestmark = pytest.mark.scientific
+
+
+def run(
+    model: ModelDefinition,
+    t_end: float,
+    interval: float,
+    seed: int = 1,
+    overrides: dict[str, object] | None = None,
+    **cfg: object,
+) -> SimulationResult:
+    compiled = compile_for(
+        model,
+        default_registry(),
+        Representation.CELL_POPULATION,
+        parameter_overrides=overrides or {},
+    )
+    config = SolverConfiguration(
+        kind=SolverKind.AGENT_BASED,
+        t_end=t_end,
+        observation_interval=interval,
+        time_unit="h",
+        **cfg,
+    )
+    result = create_simulation(compiled, config, seed=seed).run()
+    assert result.status is SimulationStatus.COMPLETED, result.validation
+    return result
+
+
+def growth_model(
+    n0: int,
+    v0: float,
+    mu: float,
+    *,
+    threshold: float | None = None,
+    cv: float = 0.0,
+    hazard: float | None = None,
+) -> ModelDefinition:
+    model, pop, cell, _ = population_scaffold("growth", environment=None)
+    volume = [PortBinding(entity_id=cell.id, variable="volume")]
+    model.add_binding(
+        cellular(
+            "growth", GROWTH, {"cell": volume}, mu_max=Q(mu, "1/h"), ks=Q(1, "mM"), cost=Q(0, "mM")
+        )
+    )
+    if threshold is not None:
+        model.add_binding(
+            cellular(
+                "division",
+                DIVISION,
+                {"cell": volume},
+                volume_threshold=Q(threshold, "fL"),
+                partition_cv=Q(cv, "1"),
+            )
+        )
+    if hazard is not None:
+        model.add_binding(cellular("death", DEATH, {"cell": volume}, hazard=Q(hazard, "1/h")))
+    model.set_initial(pop.id, Q(n0, "cells"), "count")
+    model.set_initial(cell.id, Q(v0, "fL"), "volume")
+    return model
+
+
+def test_cell_volume_grows_exponentially() -> None:
+    """Criterion 7: each cell carries its own state; dV/dt = mu V gives V0 exp(mu t)."""
+    res = run(growth_model(5, 40.0, 0.3), t_end=10, interval=0.5)
+    expected = 5 * 40.0 * np.exp(0.3 * res.times)
+    np.testing.assert_allclose(res.series("Cells.biomass"), expected, rtol=1e-6)
+    np.testing.assert_array_equal(res.series("Cells.count"), 5)
+
+
+def test_synchronous_division_doubles_the_population() -> None:
+    """Criterion 8: with equal partition, cells divide exactly at V = threshold."""
+    mu = math.log(2)  # 50 fL -> 100 fL in exactly one hour
+    res = run(growth_model(8, 50.0, mu, threshold=100.0), t_end=3.5, interval=0.5)
+    counts = res.series("Cells.count")
+    expected = 8 * 2 ** np.floor(res.times + 1e-9)
+    # the observation at an exact division time may record either side; skip those
+    off_event = np.abs(res.times - np.round(res.times)) > 1e-9
+    np.testing.assert_array_equal(counts[off_event], expected[off_event])
+    np.testing.assert_allclose(res.final("Cells.biomass"), 8 * 50 * np.exp(mu * 3.5), rtol=1e-6)
+    lineage = res.agents.lineage  # type: ignore[union-attr]
+    divided = lineage["fate"] == "divided"
+    ends = lineage["end_time"][divided]
+    np.testing.assert_allclose(ends, np.round(ends), atol=1e-6)
+
+
+def test_constant_hazard_gives_exponential_survival() -> None:
+    """Criterion 8: P(alive at t) = exp(-h t); 2000 cells, binomial 4-sigma bound."""
+    n0, h, t = 2000, 0.1, 10.0
+    res = run(growth_model(n0, 50.0, 0.0, hazard=h), t_end=t, interval=1.0, seed=7)
+    p = math.exp(-h * t)
+    sd = math.sqrt(n0 * p * (1 - p))
+    assert abs(res.final("Cells.count") - n0 * p) < 4 * sd
+    assert res.final("Cells.deaths") == n0 - res.final("Cells.count")
+    # mean lifetime of cells that died, compared with the truncated exponential mean
+    lineage = res.agents.lineage  # type: ignore[union-attr]
+    died = lineage["end_time"][lineage["fate"] == "died"]
+    truncated_mean = 1 / h - t * p / (1 - p)
+    assert abs(died.mean() - truncated_mean) < 4 * (1 / h) / math.sqrt(died.size)
+
+
+def test_division_partition_noise_conserves_volume() -> None:
+    res = run(growth_model(10, 50.0, 0.5, threshold=100.0, cv=0.2), t_end=6, interval=0.25)
+    np.testing.assert_allclose(
+        res.series("Cells.biomass"), 10 * 50.0 * np.exp(0.5 * res.times), rtol=1e-6
+    )
+    snap = res.agents.cells_at(6.0)  # type: ignore[union-attr]
+    assert snap["Cell.volume"].std() > 1.0  # unequal daughters
+    assert snap["Cell.volume"].max() < 100.0 + 1e-6
+
+
+def uptake_model(glucose: float = 1.0) -> ModelDefinition:
+    model, pop, cell, env = population_scaffold("uptake", environment_volume=Q(0.05, "nL"))
+    assert env is not None
+    out, inside = species(model, env, "Glucose"), species(model, cell, "Glucose_in")
+    volume = [PortBinding(entity_id=cell.id, variable="volume")]
+    model.add_binding(
+        cellular(
+            "uptake",
+            UPTAKE,
+            {
+                "external": [PortBinding(entity_id=out.id)],
+                "internal": [PortBinding(entity_id=inside.id)],
+            },
+            vmax=Q(3, "mM/h"),
+            km=Q(0.5, "mM"),
+        )
+    )
+    model.add_binding(
+        cellular(
+            "growth",
+            GROWTH,
+            {"cell": volume, "substrate": [PortBinding(entity_id=inside.id)]},
+            mu_max=Q(0.6, "1/h"),
+            ks=Q(0.3, "mM"),
+            cost=Q(2, "mM"),
+        )
+    )
+    model.add_binding(
+        cellular(
+            "division",
+            DIVISION,
+            {"cell": volume},
+            volume_threshold=Q(100, "fL"),
+            partition_cv=Q(0.1, "1"),
+        )
+    )
+    model.set_initial(pop.id, Q(20, "cells"), "count")
+    model.set_initial(cell.id, Q(60, "fL"), "volume")
+    model.set_initial(out.id, Q(glucose, "mM"))
+    model.set_initial(inside.id, Q(0, "mM"))
+    return model
+
+
+def test_uptake_and_growth_conserve_substrate() -> None:
+    """Medium + intracellular + incorporated substrate stays constant (no deaths)."""
+    res = run(uptake_model(), t_end=12, interval=1.0)
+    env_fl = 0.05e6  # 0.05 nL in fL
+    total = []
+    for t, out, biomass in zip(
+        res.times, res.series("Glucose"), res.series("Cells.biomass"), strict=True
+    ):
+        cells = res.agents.cells_at(float(t))  # type: ignore[union-attr]
+        inside = float(np.sum(cells["Glucose_in"] * cells["Cell.volume"]))
+        total.append(out * env_fl + inside + 2.0 * biomass)
+    np.testing.assert_allclose(total, total[0], rtol=1e-6)
+    assert res.final("Glucose") < 0.5  # the medium is being depleted
+
+
+def test_population_responds_to_resource_availability() -> None:
+    """Criterion 9: more glucose in the medium supports a larger population."""
+    poor = run(uptake_model(glucose=0.5), t_end=16, interval=1.0)
+    rich = run(uptake_model(glucose=2.0), t_end=16, interval=1.0)
+    assert rich.final("Cells.biomass") > 1.5 * poor.final("Cells.biomass")
+    assert rich.final("Cells.count") > poor.final("Cells.count")
+
+
+def test_molecular_parameter_changes_population_outcome_through_bridges() -> None:
+    """Criterion 10: halving glycolysis lowers ATP, which (via the ATP -> growth bridge)
+    slows growth; nothing else connects the molecular parameter to the population."""
+    model = build_resource_limited_population()
+    normal = run(model, t_end=8, interval=1.0)
+    impaired = run(model, t_end=8, interval=1.0, overrides={"glycolysis.k": Q(0.2, "1/h")})
+    assert impaired.final("ATP (mean)") < 0.6 * normal.final("ATP (mean)")
+    assert impaired.final("Cells.biomass") < 0.8 * normal.final("Cells.biomass")
+    bridges = normal.metadata["bridges"]
+    assert {b["label"] for b in bridges} == {"ATP -> growth rate", "ATP -> death hazard"}
+    assert all(b["validation_status"] == "artificial" for b in bridges)
+
+
+def test_bridge_mapping_parameter_override() -> None:
+    model = build_resource_limited_population()
+    base = run(model, t_end=6, interval=1.0)
+    slower = run(
+        model, t_end=6, interval=1.0, overrides={"ATP -> growth rate.amplitude": Q(0.2, "1/h")}
+    )
+    assert slower.final("Cells.biomass") < base.final("Cells.biomass")
+
+
+def test_same_seed_is_bitwise_reproducible_and_seeds_differ() -> None:
+    model = uptake_model()
+    a, b = run(model, 10, 0.5, seed=3), run(model, 10, 0.5, seed=3)
+    c = run(model, 10, 0.5, seed=4)
+    assert a.data_hash() == b.data_hash()
+    assert a.data_hash() != c.data_hash()
+
+
+def test_resume_from_checkpoint_is_bitwise() -> None:
+    """Checkpoints fall on integration-segment boundaries (every 1000 observations), so
+    the run needs several segments; division, death and partition noise all draw from
+    the restored random state."""
+    model = growth_model(10, 50.0, 0.5, threshold=100.0, cv=0.2, hazard=0.05)
+    compiled = compile_for(model, default_registry(), Representation.CELL_POPULATION)
+    config = SolverConfiguration(
+        kind=SolverKind.AGENT_BASED, t_end=6, observation_interval=0.002, time_unit="h"
+    )
+    full = create_simulation(compiled, config, seed=5).run()
+    checkpoints = []
+    first = create_simulation(compiled, config, seed=5)
+    first.run(checkpoint_every=1000, on_checkpoint=checkpoints.append)
+    assert len(checkpoints) >= 2
+    middle = checkpoints[1]
+    resumed = create_simulation(compiled, config, seed=5).run(resume=middle)
+    assert resumed.status is SimulationStatus.COMPLETED
+    np.testing.assert_array_equal(resumed.values, full.values)
+    assert resumed.data_hash() == full.data_hash()

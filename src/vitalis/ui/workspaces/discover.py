@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSlider,
     QSplitter,
     QTabWidget,
     QVBoxLayout,
@@ -42,6 +43,7 @@ class DiscoverWorkspace(QWidget):
         self.state = state
         self.outcomes: list[RunOutcome] = []
         self.curves: dict[str, Any] = {}
+        self._cell_times = np.zeros(0)
         self._pool: ProcessPoolExecutor | None = None
         self._future: Future[SensitivityReport] | None = None
         self._timer = QTimer(self)
@@ -103,6 +105,28 @@ class DiscoverWorkspace(QWidget):
 
         self.runs = make_table(["Run", "Condition", "Rep", "Seed", "Status", "Events"])
         tabs.addTab(self.runs, "Runs")
+
+        cells = QWidget()
+        cells_layout = QVBoxLayout(cells)
+        crow = QHBoxLayout()
+        self.cell_variable = QComboBox()
+        self.cell_time = QSlider(Qt.Orientation.Horizontal)
+        self.cell_time_label = QLabel()
+        crow.addWidget(QLabel("Cell variable"))
+        crow.addWidget(self.cell_variable)
+        crow.addWidget(QLabel("Time"))
+        crow.addWidget(self.cell_time, 1)
+        crow.addWidget(self.cell_time_label)
+        cells_layout.addLayout(crow)
+        self.cell_plot = pg.PlotWidget()
+        self.cell_plot.showGrid(x=True, y=True, alpha=0.2)
+        self.cell_legend = self.cell_plot.addLegend(offset=(10, 10))
+        cells_layout.addWidget(self.cell_plot, 1)
+        self.lineage_summary = QLabel()
+        self.lineage_summary.setWordWrap(True)
+        cells_layout.addWidget(self.lineage_summary)
+        self.cells_tab_index = tabs.addTab(cells, "Cells")
+        self.detail_tabs = tabs
         split.addWidget(tabs)
         split.setSizes([460, 260])
         layout.addWidget(split)
@@ -113,6 +137,8 @@ class DiscoverWorkspace(QWidget):
         self.compare_button.clicked.connect(self.compare)
         self.sens_button.clicked.connect(self.start_sensitivity)
         self.runs.itemSelectionChanged.connect(self._inspect_run)
+        self.cell_variable.currentIndexChanged.connect(self.redraw_cells)
+        self.cell_time.valueChanged.connect(self.redraw_cells)
         state.project_changed.connect(self.refresh)
         state.experiments_changed.connect(self.refresh)
         state.runs_changed.connect(self.refresh)
@@ -165,7 +191,91 @@ class DiscoverWorkspace(QWidget):
         )
         if variables and not self.observable.text():
             self.observable.setText(f"final:{variables[-1]}")
+        self._load_cells()
         self.redraw()
+
+    # -- per-cell data (cell-population runs) ---------------------------------------
+    def _cell_runs(self) -> dict[str, RunOutcome]:
+        """The first replicate of each condition that carries per-cell data."""
+        out: dict[str, RunOutcome] = {}
+        for condition, runs in self.conditions().items():
+            for o in runs:
+                if o.result.agents is not None:
+                    out[condition] = o
+                    break
+        return out
+
+    def _load_cells(self) -> None:
+        runs = self._cell_runs()
+        names: list[str] = []
+        times = np.zeros(0)
+        if runs:
+            first = next(iter(runs.values())).result
+            assert first.agents is not None
+            names = [k for k in first.agents.snapshots if k not in ("time", "cell_id")]
+            times = first.times
+        current = self.cell_variable.currentText()
+        self.cell_variable.blockSignals(True)
+        self.cell_variable.clear()
+        self.cell_variable.addItems(names)
+        if current in names:
+            self.cell_variable.setCurrentText(current)
+        self.cell_variable.blockSignals(False)
+        self._cell_times = times
+        self.cell_time.blockSignals(True)
+        self.cell_time.setRange(0, max(0, len(times) - 1))
+        self.cell_time.setValue(max(0, len(times) - 1) // 2)
+        self.cell_time.blockSignals(False)
+        self.redraw_cells()
+
+    def redraw_cells(self) -> None:
+        self.cell_plot.clear()
+        self.cell_legend.clear()
+        runs = self._cell_runs()
+        variable = self.cell_variable.currentText()
+        if not runs or not variable or not len(self._cell_times):
+            self.cell_plot.setTitle("Per-cell data exists for cell-population runs only")
+            self.lineage_summary.setText("")
+            return
+        t = float(self._cell_times[min(self.cell_time.value(), len(self._cell_times) - 1)])
+        unit = next(iter(runs.values())).result.time_unit
+        self.cell_time_label.setText(f"{t:g} {unit}")
+        snapshots = {
+            c: o.result.agents.cells_at(t)[variable]  # type: ignore[union-attr]
+            for c, o in runs.items()
+        }
+        values = np.concatenate([v for v in snapshots.values() if v.size] or [np.zeros(0)])
+        self.cell_plot.setTitle(f"Distribution of {variable} over living cells at {t:g} {unit}")
+        first = next(iter(runs.values())).result
+        units = {v.name: v.unit for v in first.variables}
+        unit_text = units.get(f"{variable} (mean)")
+        self.cell_plot.setLabel("bottom", f"{variable} [{unit_text}]" if unit_text else variable)
+        self.cell_plot.setLabel("left", "cells")
+        if values.size:
+            lo, hi = float(values.min()), float(values.max())
+            edges = np.linspace(lo, hi if hi > lo else lo + 1.0, 31)
+            for i, (condition, v) in enumerate(snapshots.items()):
+                counts, _ = np.histogram(v, bins=edges)
+                self.cell_plot.plot(
+                    edges,
+                    counts,
+                    stepMode="center",
+                    pen=pg.mkPen(PALETTE[i % len(PALETTE)], width=2),
+                    name=f"{condition} ({v.size} cells)",
+                )
+        lines = []
+        for condition, o in runs.items():
+            lineage = o.result.agents.lineage  # type: ignore[union-attr]
+            fate = lineage["fate"]
+            gens = lineage["generation"]
+            causes = {str(c) for c in lineage["cause"] if c}
+            lines.append(
+                f"<b>{condition}</b>: {fate.size} cells ever lived, "
+                f"{int(np.sum(fate == 'divided'))} divided, {int(np.sum(fate == 'died'))} died"
+                + (f" ({', '.join(sorted(causes))})" if causes else "")
+                + f", up to generation {int(gens.max()) if gens.size else 0}"
+            )
+        self.lineage_summary.setText("<br>".join(lines))
 
     def conditions(self) -> dict[str, list[RunOutcome]]:
         grouped: dict[str, list[RunOutcome]] = {}

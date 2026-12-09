@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (
 )
 
 from vitalis.application.parsing import parse_quantity
-from vitalis.domain.entities import BiologicalEntity, EntityType
+from vitalis.domain.bridges import BridgeAggregation, BridgeMapping, MappingKind, ScaleBridge
+from vitalis.domain.entities import BiologicalEntity, EntityType, Property, StateVariableSpec
 from vitalis.domain.mechanisms.registry import MechanismRegistry
 from vitalis.domain.model import MechanismBinding, ModelDefinition, PortBinding
 from vitalis.domain.relationships import RelationshipType
@@ -63,16 +64,56 @@ class EntityDialog(_FormDialog):
         self.type.addItems([t.value for t in EntityType])
         self.type.setCurrentText(EntityType.MOLECULE.value)
         self.description = QLineEdit()
+        self.volume = QLineEdit("0.15 nL")
         self.form.addRow("Name", self.name)
         self.form.addRow("Type", self.type)
         self.form.addRow("Description", self.description)
+        self.form.addRow("Volume", self.volume)
+        self.schema_hint = QLabel()
+        self.schema_hint.setWordWrap(True)
+        self.form.addRow(self.schema_hint)
+        self.type.currentTextChanged.connect(self._type_changed)
+        self._type_changed(self.type.currentText())
         self.finish_layout()
 
+    def _type_changed(self, entity_type: str) -> None:
+        is_env = entity_type == EntityType.ENVIRONMENT
+        self.volume.setVisible(is_env)
+        label = self.form.labelForField(self.volume)
+        if label is not None:
+            label.setVisible(is_env)
+        self.schema_hint.setText(
+            {
+                EntityType.POPULATION: "Populations hold a cell count (initial condition "
+                "'<name>:count', unit cells). Connect it to a cell type with 'contains'.",
+                EntityType.CELL_TYPE: "Each cell has its own volume ('<name>:volume', e.g. fL); "
+                "species it 'contains' become intracellular state.",
+                EntityType.ENVIRONMENT: "The shared medium; species it 'contains' are external "
+                "concentrations that all cells share.",
+            }.get(EntityType(entity_type), "")
+        )
+
     def build(self) -> BiologicalEntity:
+        entity_type = self.type.currentText()
+        fields: dict[str, Any] = {}
+        if entity_type == EntityType.POPULATION:
+            fields["state_schema"] = {
+                "count": StateVariableSpec(
+                    name="count", unit="cells", description="Number of living cells"
+                )
+            }
+        elif entity_type == EntityType.CELL_TYPE:
+            fields["state_schema"] = {
+                "volume": StateVariableSpec(name="volume", unit="fL", description="Cell volume")
+            }
+        elif entity_type == EntityType.ENVIRONMENT:
+            vol = parse_quantity(self.volume.text())
+            fields["properties"] = {"volume": Property(value=vol.value, unit=vol.unit)}
         return BiologicalEntity(
             name=self.name.text().strip(),
-            entity_type=self.type.currentText(),
+            entity_type=entity_type,
             description=self.description.text().strip() or None,
+            **fields,
         )
 
 
@@ -180,9 +221,14 @@ class ReactionDialog(_FormDialog):
         for name, edit in self.params.items():
             if edit.text().strip():
                 params[name] = parse_quantity(edit.text())
+        volume_ports = getattr(self.registry.get(key, version), "volume_ports", ())
         ports = {
             name: [
-                PortBinding(entity_id=i.data(Qt.ItemDataRole.UserRole)) for i in lst.selectedItems()
+                PortBinding(
+                    entity_id=i.data(Qt.ItemDataRole.UserRole),
+                    variable="volume" if name in volume_ports else "amount",
+                )
+                for i in lst.selectedItems()
             ]
             for name, lst in self.port_lists.items()
         }
@@ -214,3 +260,85 @@ class TextDialog(_FormDialog):
 
     def build(self) -> dict[str, str]:
         return {k: e.text().strip() for k, e in self.edits.items()}
+
+
+class BridgeDialog(_FormDialog):
+    """Declare a scale bridge: a cell-level variable sets a cellular mechanism parameter."""
+
+    def __init__(
+        self, model: ModelDefinition, registry: MechanismRegistry, parent: QWidget | None = None
+    ) -> None:
+        super().__init__("Add scale bridge", parent)
+        self.model = model
+        self.label = QLineEdit()
+        self.source = QComboBox()
+        for e in sorted(model.graph.entities, key=lambda e: e.name):
+            if e.entity_type in (
+                EntityType.POPULATION,
+                EntityType.CELL_TYPE,
+                EntityType.ENVIRONMENT,
+            ):
+                continue
+            self.source.addItem(e.name, e.id)
+        self.target = QComboBox()
+        for b in sorted(model.bindings.values(), key=lambda b: b.ref):
+            mech = registry.get(b.mechanism_key, b.mechanism_version)
+            for p in mech.contract.parameters:
+                if p.bridgeable:
+                    self.target.addItem(f"{b.ref}.{p.name} [{p.unit}]", (b.id, p.name))
+        self.kind = QComboBox()
+        for k in MappingKind:
+            self.kind.addItem(k.value, k.value)
+        self.parameters = QLineEdit()
+        self.parameters.setPlaceholderText(
+            "e.g. baseline = 0 1/h, amplitude = 0.4 1/h, K = 1 mM, n = 2"
+        )
+        self.aggregation = QComboBox()
+        for a in BridgeAggregation:
+            self.aggregation.addItem(a.value, a.value)
+        self.assumption = QLineEdit()
+        self.assumption.setPlaceholderText("Why the source variable controls the parameter")
+        for label, w in (
+            ("Label", self.label),
+            ("Source variable", self.source),
+            ("Target parameter", self.target),
+            ("Mapping", self.kind),
+            ("Mapping parameters", self.parameters),
+            ("Aggregation", self.aggregation),
+            ("Assumption", self.assumption),
+        ):
+            self.form.addRow(label, w)
+        self.form.addRow(
+            QLabel(
+                "<small>linear: y = intercept + slope·x; hill: baseline + amplitude·xⁿ/(Kⁿ+xⁿ); "
+                "hill_repression: baseline + amplitude·Kⁿ/(Kⁿ+xⁿ). Bridges are recorded as "
+                "unvalidated until evidence is attached.</small>"
+            )
+        )
+        self.finish_layout()
+
+    def build(self) -> ScaleBridge:
+        label = self.label.text().strip()
+        if not label:
+            raise ValueError("a label is required")
+        if self.source.currentData() is None or self.target.currentData() is None:
+            raise ValueError("the model needs a source species and a bridgeable parameter")
+        params: dict[str, Quantity] = {}
+        for part in self.parameters.text().split(","):
+            if not part.strip():
+                continue
+            name, sep, value = part.partition("=")
+            if not sep:
+                raise ValueError(f"expected 'name = value unit', got '{part.strip()}'")
+            params[name.strip()] = parse_quantity(value)
+        binding_id, parameter = self.target.currentData()
+        assumption = self.assumption.text().strip()
+        return ScaleBridge(
+            label=label,
+            source=PortBinding(entity_id=self.source.currentData()),
+            target_binding_id=binding_id,
+            target_parameter=parameter,
+            mapping=BridgeMapping(kind=MappingKind(self.kind.currentData()), parameters=params),
+            aggregation=BridgeAggregation(self.aggregation.currentData()),
+            assumptions=(assumption,) if assumption else (),
+        )

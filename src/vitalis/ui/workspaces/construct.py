@@ -32,11 +32,18 @@ from PySide6.QtWidgets import (
 
 from vitalis.application.model_diff import diff_models
 from vitalis.application.parsing import parse_quantity
+from vitalis.domain.entities import EntityType
 from vitalis.domain.model import ModelDefinition
 from vitalis.domain.representation import Representation
 from vitalis.domain.validation import Severity
 from vitalis.simulation.compiler import validate_model
-from vitalis.ui.dialogs import EntityDialog, ReactionDialog, RelationshipDialog, TextDialog
+from vitalis.ui.dialogs import (
+    BridgeDialog,
+    EntityDialog,
+    ReactionDialog,
+    RelationshipDialog,
+    TextDialog,
+)
 from vitalis.ui.state import AppState
 from vitalis.ui.widgets import fill_table, heading, hint, make_table, selected_payload
 
@@ -78,6 +85,7 @@ class ConstructWorkspace(QWidget):
         self.entities = make_table(["Entity", "Type", "Scale", "Description"])
         self.relationships = make_table(["Source", "Relationship", "Target", "Mechanism"])
         self.bindings = make_table(["Label", "Mechanism", "Ports"])
+        self.bridges = make_table(["Bridge", "Source -> target", "Mapping", "Status"])
         self.parameters = make_table(["Parameter", "Value", "Unit", "Mechanism"], editable=True)
         self.initial = make_table(["Entity", "Variable", "Value", "Unit"], editable=True)
         self.tabs.addTab(
@@ -102,6 +110,15 @@ class ConstructWorkspace(QWidget):
                 [("Add mechanism…", self.add_binding), ("Remove", self.remove_binding)],
             ),
             "Mechanisms",
+        )
+        self.tabs.addTab(
+            self._with_buttons(
+                self.bridges,
+                [("Add bridge…", self.add_bridge), ("Remove", self.remove_bridge)],
+                "A scale bridge lets a cell's molecular state set a cellular mechanism "
+                "parameter. Every bridge states its mapping and assumptions.",
+            ),
+            "Bridges",
         )
         self.tabs.addTab(
             self._with_buttons(
@@ -192,6 +209,12 @@ class ConstructWorkspace(QWidget):
         else:
             self.saved = self.state.load_model(model_id)
             self.draft = self.saved.next_version()
+            if any(e.entity_type == EntityType.POPULATION for e in self.draft.graph.entities):
+                self.representation.blockSignals(True)
+                self.representation.setCurrentIndex(
+                    self.representation.findData(Representation.CELL_POPULATION.value)
+                )
+                self.representation.blockSignals(False)
         self._changed()
 
     def new_model(self) -> None:
@@ -280,6 +303,24 @@ class ConstructWorkspace(QWidget):
             self.draft.add_binding(dlg.result_value)
             self._changed()
 
+    def add_bridge(self) -> None:
+        if self.draft is None or self.state.project is None:
+            return
+        dlg = BridgeDialog(self.draft, self.state.project.registry, self)
+        if dlg.exec():
+            try:
+                self.draft.add_bridge(dlg.result_value)
+            except Exception as exc:
+                QMessageBox.warning(self, "Invalid bridge", str(exc))
+            self._changed()
+
+    def remove_bridge(self) -> None:
+        bridge = selected_payload(self.bridges)
+        if self.draft is None or bridge is None:
+            return
+        del self.draft.bridges[bridge.id]
+        self._changed()
+
     def remove_binding(self) -> None:
         binding = selected_payload(self.bindings)
         if self.draft is None or binding is None:
@@ -335,6 +376,7 @@ class ConstructWorkspace(QWidget):
                 self.entities,
                 self.relationships,
                 self.bindings,
+                self.bridges,
                 self.parameters,
                 self.initial,
             ):
@@ -382,6 +424,22 @@ class ConstructWorkspace(QWidget):
                 for b in bindings
             ],
             payloads=bindings,
+        )
+        refs = {b.id: b.ref for b in bindings}
+        bridges = sorted(d.bridges.values(), key=lambda b: b.label)
+        fill_table(
+            self.bridges,
+            [
+                (
+                    br.label,
+                    f"{name.get(br.source.entity_id, '?')} -> "
+                    f"{refs.get(br.target_binding_id, '?')}.{br.target_parameter}",
+                    br.mapping.describe(),
+                    br.validation_status.value,
+                )
+                for br in bridges
+            ],
+            payloads=bridges,
         )
         params = [(b, k, q) for b in bindings for k, q in b.parameters.items()]
         fill_table(

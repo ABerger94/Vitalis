@@ -15,6 +15,41 @@ from vitalis.simulation.lifecycle import SimulationStatus
 
 
 @dataclass
+class AgentData:
+    """Per-individual data of an agent-based run.
+
+    ``snapshots`` holds one row per living cell per observation (``time``, ``cell_id``
+    and every cell variable in its display unit). ``lineage`` holds one row per cell
+    that ever existed: ``cell_id``, ``parent_id`` (-1 for founders), ``generation``,
+    ``birth_time``, ``end_time`` (NaN while alive), ``fate`` and ``cause``.
+    """
+
+    snapshots: dict[str, np.ndarray]
+    lineage: dict[str, np.ndarray]
+
+    def update_hash(self, h: Any) -> None:
+        for table in (self.snapshots, self.lineage):
+            for name in sorted(table):
+                col = table[name]
+                h.update(name.encode())
+                if col.dtype.kind in "fi":
+                    dtype = "<f8" if col.dtype.kind == "f" else "<i8"
+                    h.update(np.ascontiguousarray(col, dtype=dtype).tobytes())
+                else:
+                    h.update("\x1f".join(str(x) for x in col).encode())
+
+    def cells_at(self, time: float) -> dict[str, np.ndarray]:
+        """Snapshot rows at the observation closest to ``time``."""
+        times = self.snapshots["time"]
+        if times.size == 0:
+            return {k: v[:0] for k, v in self.snapshots.items()}
+        unique = np.unique(times)
+        nearest = unique[np.argmin(np.abs(unique - time))]
+        mask = times == nearest
+        return {k: v[mask] for k, v in self.snapshots.items()}
+
+
+@dataclass
 class SimulationResult:
     simulation_id: UUID
     status: SimulationStatus
@@ -25,6 +60,8 @@ class SimulationResult:
     seed: int
     validation: ValidationReport = field(default_factory=ValidationReport)
     metadata: dict[str, Any] = field(default_factory=dict)
+    #: Individual-level data (cell-population runs only).
+    agents: AgentData | None = None
 
     def column_index(self, ref: str | UUID) -> int:
         ref = str(ref)
@@ -49,6 +86,8 @@ class SimulationResult:
         h.update(np.ascontiguousarray(self.values, dtype="<f8").tobytes())
         for v in self.variables:
             h.update(f"{v.key}|{v.unit}\n".encode())
+        if self.agents is not None:  # absent for molecular runs: their hashes are unchanged
+            self.agents.update_hash(h)
         return h.hexdigest()
 
     def summary(self) -> list[dict[str, Any]]:

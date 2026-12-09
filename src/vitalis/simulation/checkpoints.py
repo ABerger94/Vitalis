@@ -39,6 +39,8 @@ class Checkpoint:
     expected_conserved: np.ndarray  # (n_obs, n_laws) conserved totals including event jumps
     event_log: list[dict[str, Any]] = field(default_factory=list)
     context: dict[str, Any] = field(default_factory=dict)  # caller identifiers (run, condition)
+    #: Engine-specific state (e.g. the individuals of an agent-based run).
+    extra: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -49,6 +51,7 @@ class Checkpoint:
             "expected_conserved": encode_array(self.expected_conserved),
             "event_log": self.event_log,
             "context": self.context,
+            **({"extra": self.extra} if self.extra else {}),
         }
 
     @classmethod
@@ -62,6 +65,7 @@ class Checkpoint:
             expected_conserved=decode_array(d["expected_conserved"]),
             event_log=list(d.get("event_log", [])),
             context=dict(d.get("context", {})),
+            extra=dict(d.get("extra", {})),
         )
 
     def save(self, path: Path) -> None:

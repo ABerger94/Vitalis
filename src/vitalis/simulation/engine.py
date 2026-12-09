@@ -29,6 +29,7 @@ from vitalis.simulation.solvers.base import (
     SolverConfiguration,
     SolverError,
     SolverInterrupted,
+    SolverKind,
     get_solver,
 )
 from vitalis.simulation.state import SimulationState
@@ -135,6 +136,11 @@ class Simulation:
         simulation_id: UUID | None = None,
         interventions: Sequence[Intervention] = (),
     ) -> None:
+        if configuration.kind is SolverKind.AGENT_BASED:
+            raise ValueError(
+                "agent-based runs need a cell-population model; use "
+                "vitalis.simulation.factory.create_simulation"
+            )
         self.model = model
         self.configuration = configuration
         self.seed = draw_seed() if seed is None else int(seed)

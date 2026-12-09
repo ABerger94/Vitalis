@@ -141,3 +141,75 @@ def test_discover_plots_link_to_model_data(window, app) -> None:  # type: ignore
     d.start_sensitivity()
     d.wait_for_sensitivity(timeout=120)
     assert d.sensitivity.rowCount() == 3
+
+
+@pytest.fixture
+def population_window(app, tmp_path: Path, slot_errors):  # type: ignore[no-untyped-def]
+    from vitalis.biology.cellular.examples import build_resource_limited_population
+    from vitalis.ui.main_window import MainWindow
+
+    model = build_resource_limited_population()
+    root = tmp_path / "cells"
+    with Project.create(root, "cells") as project:
+        project.save_model(model)
+        exp = ExperimentDefinition.for_model(
+            model,
+            name="cells",
+            representation=Representation.CELL_POPULATION,
+            solver=SolverConfiguration(
+                kind=SolverKind.AGENT_BASED, t_end=6, observation_interval=0.5, time_unit="h"
+            ),
+            treatments=(
+                ExperimentCondition(
+                    name="impaired", parameter_overrides={"glycolysis.k": Q(0.2, "1/h")}
+                ),
+            ),
+            base_seed=3,
+        )
+        project.save_experiment(exp)
+        project.run_experiment(exp.id)
+    w = MainWindow()
+    w.open_project(root)
+    w.show()
+    app.processEvents()
+    yield w
+    w.close()
+    app.processEvents()
+    assert not slot_errors, slot_errors
+
+
+def test_population_model_construct_simulate_discover(population_window, app) -> None:  # type: ignore[no-untyped-def]
+    w = population_window
+    c = w.construct
+    assert c.representation.currentData() == Representation.CELL_POPULATION.value
+    assert c.bridges.rowCount() == 2
+    assert {c.bridges.item(r, 0).text() for r in range(2)} == {
+        "ATP -> growth rate",
+        "ATP -> death hazard",
+    }
+    assert not any(
+        code.startswith(("population.", "bridge."))
+        for code in c.validation_codes()
+        if code != "bridge.experimental"
+    )
+
+    s = w.simulate
+    s._sync_representation()
+    assert s.representation.currentData() == Representation.CELL_POPULATION.value
+    assert s.solver_kind.currentData() == SolverKind.AGENT_BASED.value
+
+    d = w.discover
+    w.go("Discover")
+    d.experiment_box.setCurrentIndex(d.experiment_box.findText("cells"))
+    app.processEvents()
+    d.variable_box.setCurrentText("Cells.count")
+    app.processEvents()
+    assert set(d.curves) == {"control", "impaired"}
+    assert "Cell.volume" in [d.cell_variable.itemText(i) for i in range(d.cell_variable.count())]
+    d.cell_variable.setCurrentText("ATP")
+    d.cell_time.setValue(d.cell_time.maximum())
+    app.processEvents()
+    assert "cells ever lived" in d.lineage_summary.text()
+    assert "6 h" in d.cell_time_label.text()
+    d.inspect_curve("impaired")
+    assert "Cells" in w.inspector.browser.toPlainText()

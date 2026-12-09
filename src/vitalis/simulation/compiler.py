@@ -360,7 +360,18 @@ def validate_model(
     representation: Representation | None = None,
 ) -> ValidationReport:
     """Validate structure; with a representation, also units and rate laws."""
+    if representation is Representation.CELL_POPULATION:
+        from vitalis.simulation.agents.compiler import compile_population_model
+
+        report, _ = compile_population_model(model, registry)
+        return report
     report, _ = _compile(model, registry, representation, {}, {})
+    if model.bridges:
+        report.error(
+            "bridge.unsupported_representation",
+            "scale bridges couple molecular state to cells; they need the cell-population "
+            "representation",
+        )
     return report
 
 
@@ -377,6 +388,8 @@ def compile_model(
     ``parameter_overrides`` keys are ``"<binding label or id>.<parameter>"``;
     ``initial_overrides`` keys are ``"<entity name or id>[:<variable>]"``.
     """
+    if representation is Representation.CELL_POPULATION:
+        raise ValueError("use vitalis.simulation.factory.compile_for for cell populations")
     report, compiled = _compile(
         model, registry, representation, parameter_overrides or {}, initial_overrides or {}
     )

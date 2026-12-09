@@ -1,4 +1,9 @@
-"""Parquet storage for simulation observations, with integrity verification."""
+"""Parquet storage for simulation observations, with integrity verification.
+
+Cell-population runs also keep per-cell data in two companion files next to the result,
+``<name>.cells.parquet`` (snapshots) and ``<name>.lineage.parquet``. The result's data
+hash covers them, so a missing or altered companion file is detected on reading.
+"""
 
 from __future__ import annotations
 
@@ -16,7 +21,7 @@ from vitalis.data.atomic import atomic_write_bytes
 from vitalis.domain.validation import ValidationIssue, ValidationReport
 from vitalis.simulation.compiler import StateVariable
 from vitalis.simulation.lifecycle import SimulationStatus
-from vitalis.simulation.results import SimulationResult
+from vitalis.simulation.results import AgentData, SimulationResult
 
 _META_KEY = b"vitalis.result"
 
@@ -50,14 +55,51 @@ def result_to_table(result: SimulationResult) -> pa.Table:
         "metadata": result.metadata,
         "data_hash": result.data_hash(),
     }
+    if result.agents is not None:
+        meta["agents"] = {"snapshots": "cells", "lineage": "lineage"}
     table = pa.table(columns)
     return table.replace_schema_metadata({_META_KEY: json.dumps(meta, default=str).encode()})
 
 
-def write_result(path: Path, result: SimulationResult) -> str:
+def companion_path(path: Path, kind: str) -> Path:
+    """Path of a per-cell companion file (``kind`` is ``cells`` or ``lineage``)."""
+    return path.with_name(f"{path.stem}.{kind}{path.suffix}")
+
+
+def _write_table(path: Path, table: pa.Table) -> None:
     buffer = io.BytesIO()
-    pq.write_table(result_to_table(result), buffer, compression="zstd")
+    pq.write_table(table, buffer, compression="zstd")
     atomic_write_bytes(path, buffer.getvalue())
+
+
+def _columns_table(columns: dict[str, np.ndarray]) -> pa.Table:
+    arrays = {}
+    for name, col in columns.items():
+        if col.dtype.kind == "f":
+            arrays[name] = pa.array(col, type=pa.float64())
+        elif col.dtype.kind == "i":
+            arrays[name] = pa.array(col, type=pa.int64())
+        else:
+            arrays[name] = pa.array([str(x) for x in col], type=pa.string())
+    return pa.table(arrays)
+
+
+def _table_columns(table: pa.Table) -> dict[str, np.ndarray]:
+    out: dict[str, np.ndarray] = {}
+    for name in table.column_names:
+        col = table.column(name)
+        if pa.types.is_string(col.type):
+            out[name] = np.array(col.to_pylist(), dtype=object)
+        else:
+            out[name] = col.to_numpy()
+    return out
+
+
+def write_result(path: Path, result: SimulationResult) -> str:
+    if result.agents is not None:  # companions first: the main file marks completion
+        _write_table(companion_path(path, "cells"), _columns_table(result.agents.snapshots))
+        _write_table(companion_path(path, "lineage"), _columns_table(result.agents.lineage))
+    _write_table(path, result_to_table(result))
     return result.data_hash()
 
 
@@ -97,6 +139,16 @@ def read_result(path: Path) -> SimulationResult:
         ),
         metadata=meta["metadata"],
     )
+    if "agents" in meta:
+        try:
+            result.agents = AgentData(
+                snapshots=_table_columns(pq.read_table(companion_path(path, "cells"))),
+                lineage=_table_columns(pq.read_table(companion_path(path, "lineage"))),
+            )
+        except (OSError, pa.ArrowInvalid) as exc:
+            raise ResultIntegrityError(
+                f"{path}: per-cell data is missing or unreadable: {exc}"
+            ) from exc
     if result.data_hash() != meta["data_hash"]:
         raise ResultIntegrityError(f"{path}: observation data does not match its recorded hash")
     return result

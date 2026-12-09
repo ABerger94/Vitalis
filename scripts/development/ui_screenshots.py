@@ -45,6 +45,21 @@ def capture(out_dir: Path) -> list[Path]:
             path = out_dir / f"{name.lower()}.png"
             window.grab().save(str(path))
             saved.append(path)
+        # cell-population experiment: population series plus the per-cell view
+        window.go("Discover")
+        d = window.discover
+        d.experiment_box.setCurrentIndex(
+            d.experiment_box.findText("Energy metabolism and population fate")
+        )
+        d.variable_box.setCurrentText("Cells.count")
+        d.detail_tabs.setCurrentIndex(d.cells_tab_index)
+        d.cell_variable.setCurrentText("Cell.volume")
+        d.cell_time.setValue(int(d.cell_time.maximum() * 0.2))
+        d.inspect_curve("impaired glycolysis")
+        app.processEvents()
+        path = out_dir / "cells.png"
+        window.grab().save(str(path))
+        saved.append(path)
         window.close()
     return saved
 

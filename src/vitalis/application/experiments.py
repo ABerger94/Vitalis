@@ -34,9 +34,9 @@ from vitalis.domain.representation import Representation
 from vitalis.domain.units import Quantity
 from vitalis.graph.serialization import content_hash
 from vitalis.simulation.checkpoints import Checkpoint
-from vitalis.simulation.compiler import compile_model
-from vitalis.simulation.engine import CheckpointCallback, ProgressCallback, RunControl, Simulation
+from vitalis.simulation.engine import CheckpointCallback, ProgressCallback, RunControl
 from vitalis.simulation.events import Intervention
+from vitalis.simulation.factory import COMPATIBLE_SOLVERS, compile_for, create_simulation
 from vitalis.simulation.results import SimulationResult
 from vitalis.simulation.solvers.base import SolverConfiguration
 
@@ -85,6 +85,11 @@ class ExperimentDefinition(BaseModel):
         names = [c.name for c in self.conditions]
         if len(names) != len(set(names)):
             raise ValueError("condition names must be unique")
+        if self.solver.kind not in COMPATIBLE_SOLVERS[self.representation]:
+            raise ValueError(
+                f"solver '{self.solver.kind.value}' cannot run the "
+                f"'{self.representation.value}' representation"
+            )
         return self
 
     @classmethod
@@ -223,7 +228,7 @@ def execute_run(
     resume: Checkpoint | None = None,
 ) -> RunOutcome:
     condition = definition.condition(condition_name)
-    compiled = compile_model(
+    compiled = compile_for(
         model,
         registry,
         definition.representation,
@@ -231,7 +236,7 @@ def execute_run(
         initial_overrides=condition.initial_overrides,
     )
     started = utc_now()
-    simulation = Simulation(
+    simulation = create_simulation(
         compiled, definition.solver, seed=seed, interventions=condition.interventions
     )
     result = simulation.run(

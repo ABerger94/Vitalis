@@ -16,6 +16,7 @@ from vitalis.domain.identifiers import new_id
 from vitalis.domain.units import Quantity
 
 if TYPE_CHECKING:
+    from vitalis.domain.bridges import ScaleBridge
     from vitalis.graph.registry import LivingSystemsGraph
 
 
@@ -87,6 +88,8 @@ class ModelDefinition:
         self.graph: LivingSystemsGraph = graph if graph is not None else LivingSystemsGraph()
         self.bindings: dict[UUID, MechanismBinding] = {}
         self.initial_conditions: list[InitialCondition] = []
+        #: Causal scale bridges (molecular state -> cellular mechanism parameters).
+        self.bridges: dict[UUID, ScaleBridge] = {}
         self.assumptions: list[str] = list(assumptions or [])
         #: Lineage: {"version": n, "content_hash": h} of the version this was derived from.
         self.derived_from: dict[str, Any] | None = None
@@ -99,6 +102,14 @@ class ModelDefinition:
             raise ValueError(f"binding label '{binding.label}' is already used")
         self.bindings[binding.id] = binding
         return binding
+
+    def add_bridge(self, bridge: ScaleBridge) -> ScaleBridge:
+        if bridge.id in self.bridges:
+            raise ValueError(f"bridge {bridge.id} already exists")
+        if any(b.label == bridge.label for b in self.bridges.values()):
+            raise ValueError(f"bridge label '{bridge.label}' is already used")
+        self.bridges[bridge.id] = bridge
+        return bridge
 
     def set_initial(self, entity_id: UUID, value: Quantity, variable: str = "amount") -> None:
         self.initial_conditions = [
@@ -155,6 +166,10 @@ class ModelDefinition:
         }
         if self.derived_from is not None:  # omitted when absent: keeps v1 hashes stable
             doc["derived_from"] = dict(self.derived_from)
+        if self.bridges:  # omitted when empty, for the same reason
+            from vitalis.domain.bridges import bridge_documents
+
+            doc["bridges"] = bridge_documents(self.bridges)
         return doc
 
     @classmethod
@@ -176,6 +191,11 @@ class ModelDefinition:
         for b in doc.get("bindings", []):
             model.add_binding(MechanismBinding.model_validate(b))
         model.derived_from = doc.get("derived_from")
+        if doc.get("bridges"):
+            from vitalis.domain.bridges import ScaleBridge
+
+            for bd in doc["bridges"]:
+                model.add_bridge(ScaleBridge.model_validate(bd))
         model.initial_conditions = [
             InitialCondition.model_validate(ic) for ic in doc.get("initial_conditions", [])
         ]

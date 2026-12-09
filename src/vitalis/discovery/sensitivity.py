@@ -21,9 +21,8 @@ from vitalis.domain.mechanisms.registry import MechanismRegistry
 from vitalis.domain.model import ModelDefinition
 from vitalis.domain.representation import Representation
 from vitalis.domain.units import Quantity
-from vitalis.simulation.compiler import compile_model
-from vitalis.simulation.engine import Simulation
 from vitalis.simulation.events import Intervention
+from vitalis.simulation.factory import compile_for, create_simulation
 from vitalis.simulation.lifecycle import SimulationStatus
 from vitalis.simulation.solvers.base import SolverConfiguration
 
@@ -49,11 +48,17 @@ class SensitivityReport(BaseModel):
 
 
 def model_parameters(model: ModelDefinition) -> dict[str, Quantity]:
-    return {
+    """Every overridable parameter: ``<binding>.<parameter>`` for mechanisms and
+    ``<bridge label>.<parameter>`` for scale-bridge mappings."""
+    params = {
         f"{b.ref}.{name}": q
         for b in sorted(model.bindings.values(), key=lambda b: b.ref)
         for name, q in b.parameters.items()
     }
+    for bridge in sorted(model.bridges.values(), key=lambda b: b.label):
+        for name, q in bridge.mapping.parameters.items():
+            params[f"{bridge.label}.{name}"] = q
+    return params
 
 
 def local_sensitivity(
@@ -80,14 +85,14 @@ def local_sensitivity(
         raise KeyError(f"unknown parameters: {unknown}")
 
     def evaluate(overrides: dict[str, Quantity]) -> list[float]:
-        compiled = compile_model(
+        compiled = compile_for(
             model,
             registry,
             representation,
             parameter_overrides=overrides,
             initial_overrides=initial_overrides,
         )
-        result = Simulation(compiled, solver, seed=seed, interventions=interventions).run()
+        result = create_simulation(compiled, solver, seed=seed, interventions=interventions).run()
         if result.status is not SimulationStatus.COMPLETED:
             raise RuntimeError(f"sensitivity evaluation failed: {result.validation}")
         return [o.evaluate(result) for o in obs]

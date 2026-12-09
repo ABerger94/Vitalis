@@ -4,10 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from enum import StrEnum
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from vitalis.domain.units import parse_unit
 from vitalis.domain.validation import ValidationReport
@@ -17,6 +25,8 @@ from vitalis.simulation.compiler import CompiledModel
 class SolverKind(StrEnum):
     ODE = "ode"
     STOCHASTIC_SSA = "stochastic_ssa"
+    #: Individual cells: continuous within-cell dynamics plus division/death events.
+    AGENT_BASED = "agent_based"
 
 
 class SolverInterrupted(Exception):
@@ -31,6 +41,10 @@ class SolverError(RuntimeError):
     pass
 
 
+#: Default integrator for agent-based runs (see ``SolverConfiguration.method``).
+AGENT_DEFAULT_METHOD = "RK45"
+
+
 class SolverConfiguration(BaseModel):
     """Immutable solver configuration, recorded verbatim with every run."""
 
@@ -40,10 +54,34 @@ class SolverConfiguration(BaseModel):
     t_end: float = Field(gt=0)
     observation_interval: float = Field(gt=0)
     time_unit: str = "s"
-    method: str = "LSODA"  # ODE integrator (scipy.integrate.solve_ivp method)
+    #: ODE integrator (scipy.integrate.solve_ivp method). Agent-based runs default to
+    #: RK45: the state grows with the number of cells, and LSODA/BDF/Radau keep a dense
+    #: Jacobian whose size grows with its square.
+    method: str = "LSODA"
     rtol: float = Field(default=1e-8, gt=0)
     atol: float = Field(default=1e-12, gt=0)  # SI state units
-    max_events: int = Field(default=50_000_000, gt=0)  # SSA safety limit
+    max_events: int = Field(default=50_000_000, gt=0)  # SSA / cell-event safety limit
+    #: Largest number of living cells an agent-based run may reach (None: engine default).
+    #: Omitted from the saved configuration when unset, so older hashes are unchanged.
+    max_agents: int | None = Field(default=None, gt=0)
+
+    @model_serializer(mode="wrap")
+    def _omit_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if self.max_agents is None:
+            data.pop("max_agents", None)
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_method(cls, data: Any) -> Any:
+        if (
+            isinstance(data, dict)
+            and "method" not in data
+            and str(data.get("kind")) == SolverKind.AGENT_BASED.value
+        ):
+            data = {**data, "method": AGENT_DEFAULT_METHOD}
+        return data
 
     @field_validator("time_unit")
     @classmethod
@@ -108,4 +146,6 @@ def get_solver(kind: SolverKind) -> SimulationSolver:
 
     if kind is SolverKind.ODE:
         return ODESolver()
-    return GillespieSolver()
+    if kind is SolverKind.STOCHASTIC_SSA:
+        return GillespieSolver()
+    raise SolverError(f"solver '{kind.value}' runs cell populations, not molecular models")

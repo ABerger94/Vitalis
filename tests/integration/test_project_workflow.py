@@ -156,3 +156,31 @@ def test_cli_demo_and_inspection(tmp_path: Path, capsys) -> None:  # type: ignor
     with Project.open(root) as project:
         model_id = project.list_models()[0]["id"]
     assert main(["validate", str(root), model_id]) == 0
+
+
+def test_cell_population_experiment_runs_stores_and_reproduces(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from vitalis.biology.cellular.examples import build_resource_limited_population
+
+    model = build_resource_limited_population()
+    with Project.create(tmp_path / "p", "cells") as project:
+        project.save_model(model)
+        exp = ExperimentDefinition.for_model(
+            model,
+            name="cells",
+            representation=Representation.CELL_POPULATION,
+            solver=SolverConfiguration(
+                kind=SolverKind.AGENT_BASED, t_end=8, observation_interval=1, time_unit="h"
+            ),
+            treatments=(
+                ExperimentCondition(name="rich", initial_overrides={"Glucose": Q(4, "mM")}),
+            ),
+            base_seed=5,
+        )
+        project.save_experiment(exp)
+        outcomes = project.run_experiment(exp.id)
+        assert [o.record.status for o in outcomes] == ["completed", "completed"]
+        stored = project.load_result(outcomes[0].record.id)
+        assert stored.agents is not None
+        assert stored.data_hash() == outcomes[0].result.data_hash()
+        report = project.reproduce(outcomes[1].record.id)
+        assert report.reproduced, report

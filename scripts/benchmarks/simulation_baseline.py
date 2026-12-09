@@ -1,10 +1,14 @@
-"""Performance baseline for the Sprint 1/2 simulation core.
+"""Performance baseline for the simulation core.
 
 Random mass-action networks (1-2 reactants, 1-2 products per reaction; rate constants
-log-uniform) are compiled and run with both solvers. Reports compile time, RHS
+log-uniform) are compiled and run with both molecular solvers. Reports compile time, RHS
 evaluation cost, ODE wall time and SSA event throughput.
 
-    python scripts/benchmarks/simulation_baseline.py [--sizes 10 100 1000] [--json out.json]
+The agent-based engine is measured on the reference cell population (48 h), with the
+medium's glucose scaled so that the population peaks at different sizes.
+
+    python scripts/benchmarks/simulation_baseline.py [--sizes 10 100 1000]
+        [--glucose 0.5 1 2] [--json out.json]
 """
 
 from __future__ import annotations
@@ -98,12 +102,47 @@ def bench(n: int) -> dict[str, float]:
     return out
 
 
+def bench_population(glucose_mM: float) -> dict[str, float]:
+    from vitalis.biology.cellular.examples import build_resource_limited_population
+    from vitalis.simulation.factory import compile_for, create_simulation
+
+    model = build_resource_limited_population()
+    t0 = time.perf_counter()
+    compiled = compile_for(
+        model,
+        default_registry(),
+        Representation.CELL_POPULATION,
+        initial_overrides={"Glucose": Q(glucose_mM, "mM")},
+    )
+    compile_s = time.perf_counter() - t0
+    cfg = SolverConfiguration(
+        kind=SolverKind.AGENT_BASED, t_end=48, observation_interval=0.5, time_unit="h"
+    )
+    t0 = time.perf_counter()
+    res = create_simulation(compiled, cfg, seed=1).run()
+    elapsed = time.perf_counter() - t0
+    stats = res.metadata["solver_statistics"]
+    events = res.final("Cells.divisions") + res.final("Cells.deaths")
+    return {
+        "glucose_mM": glucose_mM,
+        "compile_s": compile_s,
+        "peak_cells": float(res.series("Cells.count").max()),
+        "cell_events": events,
+        "run_s": elapsed,
+        "events_per_s": events / elapsed if elapsed else float("nan"),
+        "rhs_evals": float(stats["rhs_evaluations"]),
+        "restarts": float(stats["integrator_restarts"]),
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sizes", type=int, nargs="+", default=[10, 100, 1000])
+    ap.add_argument("--glucose", type=float, nargs="+", default=[0.5, 1.0, 2.0])
     ap.add_argument("--json")
     args = ap.parse_args()
     rows = [bench(n) for n in args.sizes]
+    pop_rows = [bench_population(g) for g in args.glucose]
     print(f"platform: {platform.platform()} python {platform.python_version()}")
     print(
         f"{'reactions':>9} {'compile s':>10} {'rhs us':>10} {'ode s':>8} {'rhs evals':>10} "
@@ -115,9 +154,19 @@ def main() -> None:
             f"{r['ode_run_s']:>8.2f} {r['ode_rhs_evals']:>10.0f} {r['ssa_events']:>11.0f} "
             f"{r['ssa_events_per_s']:>10.0f}"
         )
+    print(
+        f"\n{'glucose mM':>10} {'peak cells':>10} {'events':>8} {'run s':>7} "
+        f"{'events/s':>9} {'rhs evals':>10} {'restarts':>9}"
+    )
+    for r in pop_rows:
+        print(
+            f"{r['glucose_mM']:>10g} {r['peak_cells']:>10.0f} {r['cell_events']:>8.0f} "
+            f"{r['run_s']:>7.2f} {r['events_per_s']:>9.0f} {r['rhs_evals']:>10.0f} "
+            f"{r['restarts']:>9.0f}"
+        )
     if args.json:
         with open(args.json, "w") as fh:
-            json.dump(rows, fh, indent=2)
+            json.dump({"molecular": rows, "agent_based": pop_rows}, fh, indent=2)
 
 
 if __name__ == "__main__":

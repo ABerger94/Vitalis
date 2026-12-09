@@ -33,7 +33,7 @@ def _print_result(result) -> None:  # type: ignore[no-untyped-def]
     for row in result.summary():
         series = result.series(row["variable"])
         print(
-            f"  {row['variable']:>12} {row['initial']:>11.4g} -> {row['final']:<11.4g} "
+            f"  {row['variable']:>20} {row['initial']:>11.4g} -> {row['final']:<11.4g} "
             f"{row['unit']:<10} |{_sparkline(series)}|"
         )
     for issue in result.validation.issues:
@@ -43,6 +43,7 @@ def _print_result(result) -> None:  # type: ignore[no-untyped-def]
 def cmd_demo(args: argparse.Namespace) -> int:
     from vitalis.application.experiments import ExperimentCondition, ExperimentDefinition, summarize
     from vitalis.application.projects import Project
+    from vitalis.biology.cellular.examples import build_resource_limited_population
     from vitalis.biology.molecular.examples import (
         build_birth_death_model,
         build_enzyme_kinetics_model,
@@ -94,14 +95,51 @@ def cmd_demo(args: argparse.Namespace) -> int:
         f"(theory: Poisson mean=sd^2=10)"
     )
 
-    run_id = outcomes[0].record.id
-    report = project.reproduce(run_id)
-    print(
-        f"\nReproduce run {str(run_id)[:8]}: reproduced={report.reproduced} "
-        f"(hash {report.original_hash[:12]})"
+    cells = build_resource_limited_population()
+    project.save_model(cells)
+    exp3 = ExperimentDefinition.for_model(
+        cells,
+        name="Energy metabolism and population fate",
+        hypothesis=(
+            "Impaired glycolysis lowers ATP and, through the ATP -> growth bridge, slows "
+            "growth, so the population peaks later. It also burns less glucose per cell, "
+            "so the medium may support more cells (a rate-yield trade-off). More glucose "
+            "supports more cells."
+        ),
+        representation=Representation.CELL_POPULATION,
+        solver=SolverConfiguration(
+            kind=SolverKind.AGENT_BASED, t_end=48, observation_interval=0.5, time_unit="h"
+        ),
+        treatments=(
+            ExperimentCondition(
+                name="impaired glycolysis", parameter_overrides={"glycolysis.k": Q(0.4, "1/h")}
+            ),
+            ExperimentCondition(name="high glucose", initial_overrides={"Glucose": Q(4, "mM")}),
+        ),
+        base_seed=11,
     )
+    project.save_experiment(exp3)
+    print(f"\nExperiment '{exp3.name}' (agent-based cells, {len(exp3.conditions)} conditions)")
+    cell_outcomes = project.run_experiment(exp3.id)
+    for o in cell_outcomes:
+        count = o.result.series("Cells.count")
+        peak = int(count.argmax())
+        print(
+            f"- {o.record.condition:<20} peak {count[peak]:.0f} cells at "
+            f"{o.result.times[peak]:g} h, {o.result.final('Cells.divisions'):.0f} divisions, "
+            f"{o.result.final('Cells.deaths'):.0f} deaths  |{_sparkline(count)}|"
+        )
+
+    ok = True
+    for run_id in (outcomes[0].record.id, cell_outcomes[0].record.id):
+        report = project.reproduce(run_id)
+        ok = ok and report.reproduced
+        print(
+            f"\nReproduce run {str(run_id)[:8]}: reproduced={report.reproduced} "
+            f"(hash {report.original_hash[:12]})"
+        )
     project.close()
-    return 0 if report.reproduced else 1
+    return 0 if ok else 1
 
 
 def cmd_runs(args: argparse.Namespace) -> int:

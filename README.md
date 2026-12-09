@@ -7,30 +7,33 @@ VITALIS is a scientific modeling platform first and a visualization platform sec
 Every simulation is reproducible, and every conclusion keeps its assumptions and evidence.
 
 - Specification: [`docs/architecture/technical-specification.md`](docs/architecture/technical-specification.md)
-- Current sprint: [`docs/development/sprint-02-plan.md`](docs/development/sprint-02-plan.md)
-  (previous: [`sprint-01-plan.md`](docs/development/sprint-01-plan.md))
+- Current sprint: [`docs/development/sprint-03-plan.md`](docs/development/sprint-03-plan.md)
+  (previous: [`sprint-02-plan.md`](docs/development/sprint-02-plan.md),
+  [`sprint-01-plan.md`](docs/development/sprint-01-plan.md))
 - Data ownership: [`docs/architecture/data-ownership.md`](docs/architecture/data-ownership.md)
 
-## Status: Sprint 2 (workers, desktop shell, discovery)
+## Status: Sprint 3 (cells, populations, scale bridges)
 
 | Spec technology | State |
 |---|---|
 | Living Systems Graph | entities, typed relationships with formal semantics, traversal, validation, canonical hashing |
-| Mechanism Contract System | immutable versioned contracts; mass action (ODE + SSA, vectorized kernel), Michaelis–Menten |
-| Hybrid Simulation Engine | lifecycle, ODE (SciPy, dense output) and exact stochastic (Gillespie) solvers, event queue with timed interventions, pause/resume/cancel, bitwise-exact checkpoints |
+| Mechanism Contract System | immutable versioned contracts; mass action (ODE + SSA, vectorized kernel), Michaelis–Menten; cellular uptake, growth, division and death |
+| Hybrid Simulation Engine | lifecycle, ODE (SciPy, dense output), exact stochastic (Gillespie) and agent-based cell-population solvers (exact division/death events by root finding), event queue with timed interventions, pause/resume/cancel, bitwise-exact checkpoints |
 | Evidence & Provenance | evidence records, run records with versions, seeds, environment, events and data hashes; model version lineage and diffs |
 | Discovery | observables, parameter sweeps, condition comparisons (CI, Welch), normalized local sensitivity |
-| Adaptive Fidelity | manual representation choice (continuous concentration / discrete count), always recorded |
-| Causal Scale Bridging | planned (Phase 5) |
+| Adaptive Fidelity | manual representation choice (continuous concentration / discrete count / cell population), always recorded |
+| Causal Scale Bridging | declared, unit-checked molecular → cellular bridges (linear, Hill, Hill repression) with assumptions and validation status recorded in every run |
 
 ![Discover workspace](docs/images/discover.png)
+
+![Cell-population experiment: population size and per-cell volume distribution](docs/images/cells.png)
 
 ## Quick start
 
 ```bash
 pip install -e ".[dev,ui]"           # drop ",ui" for a headless install
 pytest                               # unit, integration, scientific and (offscreen) UI tests
-vitalis demo ./demo-project          # build models, run experiments, reproduce a run bit-for-bit
+vitalis demo ./demo-project          # molecular and cell-population experiments, reproduced bit-for-bit
 vitalis gui ./demo-project           # desktop shell (also: vitalis-gui)
 
 vitalis experiments ./demo-project   # experiments and their missing runs
@@ -41,7 +44,7 @@ vitalis sensitivity ./demo-project "Catalytic rate doubling" -o max:ES -o "time_
 vitalis show ./demo-project <run-id-prefix>
 vitalis reproduce ./demo-project <run-id-prefix>
 python examples/basic_reaction/run_basic_reaction.py
-python scripts/benchmarks/simulation_baseline.py --sizes 10 100 1000
+python scripts/benchmarks/simulation_baseline.py --sizes 10 100 1000 --glucose 0.5 1 2
 ```
 
 `vitalis run` executes only the runs that are missing. In sequential mode it checkpoints
@@ -97,4 +100,23 @@ config = SolverConfiguration(kind=SolverKind.ODE, t_end=10, observation_interval
 bolus = Intervention(time=Q(5, "s"), target="A", operation="add", value=Q(10, "uM"))
 result = Simulation(compiled, config, seed=1, interventions=(bolus,)).run()
 print(result.metadata["events"])  # before/after values of every applied event
+```
+
+Cell populations use the same model definition with population, cell-type and environment
+entities, cellular mechanisms and scale bridges
+(see [`vitalis/biology/cellular/examples.py`](src/vitalis/biology/cellular/examples.py)):
+
+```python
+from vitalis.biology.cellular.examples import build_resource_limited_population
+from vitalis.simulation.factory import compile_for, create_simulation
+
+model = build_resource_limited_population()  # glucose -> ATP -> (bridges) growth, death
+compiled = compile_for(model, default_registry(), Representation.CELL_POPULATION,
+                       parameter_overrides={"glycolysis.k": Q(0.4, "1/h")})
+config = SolverConfiguration(kind=SolverKind.AGENT_BASED, t_end=48,
+                             observation_interval=0.5, time_unit="h")
+result = create_simulation(compiled, config, seed=1).run()
+print(result.series("Cells.count").max(), result.metadata["bridges"][0]["mapping"])
+lineage = result.agents.lineage            # parent, generation, birth, fate, cause per cell
+cells = result.agents.cells_at(12.0)       # per-cell state at t = 12 h
 ```

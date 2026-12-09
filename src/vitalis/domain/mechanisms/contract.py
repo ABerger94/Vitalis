@@ -12,7 +12,15 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from vitalis.domain.identifiers import stable_id
 from vitalis.domain.representation import Representation
@@ -36,9 +44,9 @@ class MechanismCategory(StrEnum):
 class ExecutionType(StrEnum):
     #: Produces a flux (rate); integrated by continuous or stochastic solvers.
     REACTION_FLUX = "reaction_flux"
-    #: Produces discrete events (division, death) - Sprint 4+.
+    #: Produces discrete events for individuals (division, death).
     DISCRETE_EVENT = "discrete_event"
-    #: Agent rule executed per individual per step - Sprint 3+.
+    #: Continuous rule evaluated for every individual (growth, membrane transport).
     AGENT_RULE = "agent_rule"
 
 
@@ -71,6 +79,17 @@ class ParameterDefinition(BaseModel):
     non_negative: bool = True
     lower_bound: float | None = None  # in ``unit``
     upper_bound: float | None = None  # in ``unit``
+    #: May be supplied by a scale bridge as a function of model state (see
+    #: :mod:`vitalis.domain.bridges`). Omitted from the contract document when False,
+    #: so contracts published before bridges existed keep their content hashes.
+    bridgeable: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_default_bridgeable(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if not self.bridgeable:
+            data.pop("bridgeable", None)
+        return data
 
     @field_validator("unit")
     @classmethod
