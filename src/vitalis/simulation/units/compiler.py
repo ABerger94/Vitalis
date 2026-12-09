@@ -58,6 +58,7 @@ from vitalis.domain.bridges import (
 from vitalis.domain.entities import BiologicalEntity, EntityType, StateKind, StateVariableSpec
 from vitalis.domain.evidence import EVIDENCE_BACKED_STATUSES, EvidenceStatus
 from vitalis.domain.mechanisms.base import BoundPort, MechanismSetup
+from vitalis.domain.mechanisms.library.immune import EnvironmentRuleMechanism
 from vitalis.domain.mechanisms.library.state_transition import (
     UNIT_ENTITY_TYPES,
     StateTransitionMechanism,
@@ -176,6 +177,38 @@ class CompiledRule:
     outputs: tuple[tuple[str, int], ...]
 
 
+@dataclass(frozen=True)
+class CompiledEnvironmentRule:
+    """An environment rule: derived environment variables from environment inputs
+    (decision D8)."""
+
+    binding_id: UUID
+    binding_ref: str
+    mechanism: EnvironmentRuleMechanism
+    #: (port, environment index) read and written.
+    inputs: tuple[tuple[str, int], ...]
+    outputs: tuple[tuple[str, int], ...]
+
+
+def evaluate_environment_rules(
+    rules: tuple[CompiledEnvironmentRule, ...] | list[CompiledEnvironmentRule],
+    env: list[float],
+    non_negative: list[bool],
+) -> list[float]:
+    """Apply ``rules`` (in order) to environment values ``env`` (SI); returns new values.
+    Raises ValueError on a non-finite output."""
+    out = list(env)
+    for r in rules:
+        values = {port: np.array([out[i]]) for port, i in r.inputs}
+        new = r.mechanism.apply(values, r.mechanism.params)
+        for port, i in r.outputs:
+            v = float(np.asarray(new[port], dtype=float).reshape(-1)[0])
+            if not math.isfinite(v):
+                raise ValueError(f"environment rule '{r.binding_ref}' gave a non-finite '{port}'")
+            out[i] = max(v, 0.0) if non_negative[i] else v
+    return out
+
+
 @dataclass
 class CompiledUnitPopulation:
     model_id: UUID
@@ -199,6 +232,17 @@ class CompiledUnitPopulation:
     #: Transition rules in an order in which every rule runs after the rules whose
     #: outputs it reads.
     rules: tuple[CompiledRule, ...] = ()
+    #: Environment rules in dependency order (decision D8); their outputs are derived.
+    environment_rules: tuple[CompiledEnvironmentRule, ...] = ()
+    #: For a stationary start: the transition each state leaves by at time zero, or -1
+    #: for a state that is empty at equilibrium (reachable only through exits whose rate
+    #: is zero at time zero). Empty means every state's single exit (models before D8).
+    stationary_exits: tuple[int, ...] = ()
+
+    @property
+    def derived_environment(self) -> frozenset[int]:
+        """Indices of environment variables computed by environment rules."""
+        return frozenset(i for r in self.environment_rules for _p, i in r.outputs)
 
     @property
     def events(self) -> tuple[str, ...]:
@@ -631,12 +675,27 @@ def compile_unit_model(
     # -- transitions -------------------------------------------------------------------------
     transitions: list[CompiledTransition] = []
     rules: list[CompiledRule] = []
+    env_rules: list[CompiledEnvironmentRule] = []
     versions: list[MechanismVersion] = []
     for b in sorted(model.bindings.values(), key=lambda b: (b.ref, str(b.id))):
         if not registry.has(b.mechanism_key, b.mechanism_version):
             continue  # reported by the structure check
         cls = registry.get(b.mechanism_key, b.mechanism_version)
         contract = cls.contract
+        if issubclass(cls, EnvironmentRuleMechanism):
+            env_rule = _compile_environment_rule(b, cls, env_vars, env_index, params[b.id], report)
+            if env_rule is not None:
+                env_rules.append(env_rule)
+                versions.append(
+                    MechanismVersion(
+                        binding_id=str(b.id),
+                        binding_ref=b.ref,
+                        key=contract.key,
+                        version=contract.version,
+                        contract_hash=contract.content_hash,
+                    )
+                )
+            continue
         if issubclass(cls, TransitionRuleMechanism):
             rule = _compile_rule(
                 b,
@@ -806,8 +865,17 @@ def compile_unit_model(
                     tr.binding_ref,
                 )
     ordered_rules = _order_rules(rules, transitions, states, unit_vars, report)
+    ordered_env_rules = _order_environment_rules(env_rules, env_vars, report)
+    stationary_exits: tuple[int, ...] = ()
     if initial_state == STATIONARY:
-        _check_stationary(transitions, states, unit_vars, report, population.id)
+        zero = (
+            _zero_rate_exits(transitions, compiled_bridges, ordered_env_rules, env_vars, report)
+            if report.is_valid
+            else set()
+        )
+        stationary_exits = _check_stationary(
+            transitions, states, unit_vars, report, population.id, zero
+        )
         spread = {i for i, v in enumerate(unit_vars) if v.cv is not None}
         for cb in compiled_bridges:
             if not cb.shared and cb.source in spread:
@@ -853,6 +921,8 @@ def compile_unit_model(
         environment=tuple(env_vars),
         bridges=tuple(compiled_bridges),
         rules=tuple(ordered_rules),
+        environment_rules=tuple(ordered_env_rules),
+        stationary_exits=stationary_exits,
     )
     return report, compiled
 
@@ -1052,19 +1122,60 @@ def _compile_updates(
     return tuple(out) if ok else None
 
 
+def _zero_rate_exits(
+    transitions: list[CompiledTransition],
+    bridges: list[CompiledUnitBridge],
+    env_rules: list[CompiledEnvironmentRule],
+    env_vars: list[EnvironmentVariable],
+    report: ValidationReport,
+) -> set[int]:
+    """Hazard exits whose rate is zero at time zero once shared bridges are evaluated on
+    the starting environment (after environment rules). A competing exit that never
+    fires at the start does not change the equilibrium of the others (decision D8)."""
+    try:
+        env0 = evaluate_environment_rules(
+            env_rules, [v.initial_si for v in env_vars], [v.non_negative for v in env_vars]
+        )
+    except ValueError as exc:
+        report.error("environment_rule.non_finite", str(exc), None)
+        return set()
+    zero: set[int] = set()
+    for k, tr in enumerate(transitions):
+        shared = [b for b in bridges if b.transition == k and b.shared]
+        if not shared or tr.mechanism.timing != "hazard":
+            continue
+        p = dict(tr.mechanism.params)
+        for b in shared:
+            y = b.mapping(np.array([env0[b.source]]))
+            lo = b.lower_si if b.lower_si is not None else (0.0 if b.non_negative else None)
+            if lo is not None or b.upper_si is not None:
+                y = np.clip(y, lo, b.upper_si)
+            p[b.parameter] = float(y[0])
+        if math.isinf(tr.mechanism.mean_duration(p)):
+            zero.add(k)
+    return zero
+
+
 def _check_stationary(
     transitions: list[CompiledTransition],
     states: tuple[str, ...],
     unit_vars: list[UnitVariable],
     report: ValidationReport,
     where: UUID,
-) -> None:
-    """The stationary start needs one closed cycle through every state."""
+    zero: set[int] | None = None,
+) -> tuple[int, ...]:
+    """The stationary start needs one closed cycle through the occupied states: from the
+    first state, every state reached has exactly one exit that can fire at time zero.
+    States off that cycle are empty at equilibrium; they must be reachable only through
+    exits that cannot fire at time zero (``zero``). Returns the exit per state (-1 for
+    an empty state), or () when the start is not possible (errors reported)."""
+    zero = zero or set()
     successor: dict[int, int] = {}
+    chosen: dict[int, int] = {}
     for i in range(len(states)):
         exits = []
-        for tr in transitions:
-            if tr.source != i:
+        for k, tr in enumerate(transitions):
+            if tr.source != i or k in zero:
                 continue
             if tr.mechanism.timing == "threshold":
                 assert tr.watch is not None
@@ -1076,19 +1187,31 @@ def _check_stationary(
                         "values; a stationary start cannot include it",
                         where,
                     )
-                    return
+                    return ()
                 continue
-            exits.append(tr)
-        if len(exits) != 1:
+            exits.append((k, tr))
+        if len(exits) == 1:
+            successor[i] = exits[0][1].target
+            chosen[i] = exits[0][0]
+    on_cycle: list[int] = []
+    state = 0
+    while state not in on_cycle:
+        on_cycle.append(state)
+        if state not in successor:
+            n = sum(
+                1
+                for k, tr in enumerate(transitions)
+                if tr.source == state and k not in zero and tr.mechanism.timing != "threshold"
+            )
             report.error(
                 "population.stationary_unsupported",
                 f"a stationary start needs exactly one transition out of every state; "
-                f"'{states[i]}' has {len(exits)}. Set the population's 'initial_state' to a "
+                f"'{states[state]}' has {n}. Set the population's 'initial_state' to a "
                 "named state instead",
                 where,
             )
-            return
-        tr = exits[0]
+            return ()
+        tr = transitions[chosen[state]]
         mean = tr.mechanism.mean_duration(tr.mechanism.params)
         if not math.isfinite(mean) or mean <= 0:
             report.error(
@@ -1097,25 +1220,153 @@ def _check_stationary(
                 f"'{tr.binding_ref}' has none at time zero (check its hazard multiplier)",
                 where,
             )
-            return
-        successor[i] = tr.target
-    seen, state = set(), 0
-    while state not in seen:
-        seen.add(state)
+            return ()
         state = successor[state]
-    if len(seen) != len(states) or state != 0:
+    if state != 0:
         report.error(
             "population.stationary_unsupported",
             "a stationary start needs the transitions to form one cycle through every state",
             where,
         )
+        return ()
+    if len(on_cycle) != len(states):
+        # States off the cycle must not be fed by an exit that can fire at time zero.
+        for k, tr in enumerate(transitions):
+            if tr.source in on_cycle and tr.target not in on_cycle and k not in zero:
+                report.error(
+                    "population.stationary_unsupported",
+                    "a stationary start needs the transitions to form one cycle through "
+                    "every state",
+                    where,
+                )
+                return ()
+        if not zero:
+            report.error(
+                "population.stationary_unsupported",
+                "a stationary start needs the transitions to form one cycle through every state",
+                where,
+            )
+            return ()
+        return tuple(chosen[i] if i in on_cycle else -1 for i in range(len(states)))
+    return ()
 
 
 def stationary_weights(model: CompiledUnitPopulation) -> list[float]:
-    """Stationary probability of each state: mean duration over mean cycle length."""
+    """Stationary probability of each state: mean duration over mean cycle length.
+    States that are empty at equilibrium (``stationary_exits`` -1) get zero."""
     means = [0.0] * len(model.states)
+    if model.stationary_exits:
+        for s, k in enumerate(model.stationary_exits):
+            if k >= 0:
+                tr = model.transitions[k]
+                means[s] = tr.mechanism.mean_duration(tr.mechanism.params)
+        total = sum(means)
+        return [m / total for m in means]
     for tr in model.transitions:
         if tr.mechanism.timing == "hazard":
             means[tr.source] = tr.mechanism.mean_duration(tr.mechanism.params)
     total = sum(means)
     return [m / total for m in means]
+
+
+def _compile_environment_rule(
+    b: Any,
+    cls: type[EnvironmentRuleMechanism],
+    env_vars: list[EnvironmentVariable],
+    env_index: dict[str, int],
+    parameters: Mapping[str, Quantity],
+    report: ValidationReport,
+) -> CompiledEnvironmentRule | None:
+    from vitalis.domain.mechanisms.contract import PortRole
+
+    if b.transition is not None:
+        return None  # reported by the structure check
+    ok = True
+    inputs: list[tuple[str, int]] = []
+    outputs: list[tuple[str, int]] = []
+    for port in cls.contract.ports:
+        for pb in b.ports.get(port.name, []):
+            k = _key(pb.entity_id, pb.variable)
+            if k not in env_index:
+                report.error(
+                    "population.port_location",
+                    f"'{b.ref}': port '{port.name}' must bind an environment variable",
+                    b.ref,
+                )
+                ok = False
+                continue
+            var = env_vars[env_index[k]]
+            if not parse_unit(var.unit).is_dimensionless:
+                report.error(
+                    "units.incompatible",
+                    f"'{b.ref}': port '{port.name}' needs a dimensionless (relative) variable, "
+                    f"got '{var.unit}'",
+                    b.ref,
+                )
+                ok = False
+            if port.role is PortRole.PRODUCED:
+                outputs.append((port.name, env_index[k]))
+            else:
+                inputs.append((port.name, env_index[k]))
+    if not ok:
+        return None
+    setup = MechanismSetup(
+        binding_id=b.id,
+        binding_ref=b.ref,
+        contract=cls.contract,
+        representation=Representation.UNIT_POPULATION,
+        ports={},
+        parameters=dict(parameters),
+    )
+    sub = cls.validate(setup)
+    report.extend(sub)
+    if not sub.is_valid:
+        return None
+    return CompiledEnvironmentRule(
+        binding_id=b.id,
+        binding_ref=b.ref,
+        mechanism=cls(setup),
+        inputs=tuple(inputs),
+        outputs=tuple(outputs),
+    )
+
+
+def _order_environment_rules(
+    rules: list[CompiledEnvironmentRule],
+    env_vars: list[EnvironmentVariable],
+    report: ValidationReport,
+) -> list[CompiledEnvironmentRule]:
+    """Dependency order: a rule runs after those whose outputs it reads."""
+    writers: dict[int, CompiledEnvironmentRule] = {}
+    for r in rules:
+        for _p, idx in r.outputs:
+            if idx in writers and writers[idx] is not r:
+                report.error(
+                    "environment_rule.conflict",
+                    f"'{writers[idx].binding_ref}' and '{r.binding_ref}' both write "
+                    f"'{env_vars[idx].label}'",
+                    r.binding_ref,
+                )
+            writers[idx] = r
+    done: list[CompiledEnvironmentRule] = []
+    pending = list(rules)
+    while pending:
+        ready = [
+            r
+            for r in pending
+            if all(
+                idx not in writers or writers[idx] is r or writers[idx] in done
+                for _p, idx in r.inputs
+            )
+        ]
+        if not ready:
+            report.error(
+                "environment_rule.cycle",
+                "environment rules depend on each other in a cycle: "
+                + ", ".join(r.binding_ref for r in pending),
+                pending[0].binding_ref,
+            )
+            break
+        done += ready
+        pending = [r for r in pending if r not in ready]
+    return done

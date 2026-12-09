@@ -7,6 +7,12 @@ from vitalis.domain.mechanisms.library.cellular import (
     MembraneUptake,
     PassiveTransport,
 )
+from vitalis.domain.mechanisms.library.immune import (
+    CytotoxicActivity,
+    InterferonResponse,
+    JakStatSignalling,
+    PrivilegeRestoration,
+)
 from vitalis.domain.mechanisms.library.mass_action import MassActionReaction
 from vitalis.domain.mechanisms.library.michaelis_menten import (
     MichaelisMentenReaction,
@@ -51,6 +57,10 @@ BUILTIN_MECHANISMS = (
     ReceptorActivation,
     PapillaResponse,
     Miniaturization,
+    JakStatSignalling,
+    InterferonResponse,
+    CytotoxicActivity,
+    PrivilegeRestoration,
 )
 
 __all__ = [
@@ -64,9 +74,12 @@ __all__ = [
     "CellDivision",
     "CellGrowth",
     "ConstantHazardTransition",
+    "CytotoxicActivity",
     "FixedDurationTransition",
     "HillActivation",
     "HillRepression",
+    "InterferonResponse",
+    "JakStatSignalling",
     "LogNormalTransition",
     "MassActionReaction",
     "MembraneUptake",
@@ -75,5 +88,6 @@ __all__ = [
     "Miniaturization",
     "PapillaResponse",
     "PassiveTransport",
+    "PrivilegeRestoration",
     "ReceptorActivation",
 ]

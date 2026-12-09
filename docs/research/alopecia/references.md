@@ -40,6 +40,14 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
 | R17 | Inui S, Fukuzato Y, Nakajima T, Yoshikawa K, Itami S. *Androgen-inducible TGF-beta1 from balding dermal papilla cells inhibits epithelial cell growth: a clue to understand paradoxical effects of androgen on human hair growth.* FASEB J 2002;16(14):1967–1969. | Primary (human cells in culture) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1096/fj.02-0043fje · PMID 12397096 |
 | R18 | Kwack MH, Sung YK, Chung EJ, et al. *Dihydrotestosterone-inducible dickkopf 1 from balding dermal papilla cells causes apoptosis in follicular keratinocytes.* J Invest Dermatol 2008;128(2):262–269. | Primary (human cells, cultured follicles, scalp) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1038/sj.jid.5700999 · PMID 17657240 |
 | R19 | Kishimoto J, Burgeson RE, Morgan BA. *Wnt signaling maintains the hair-inducing activity of the dermal papilla.* Genes Dev 2000;14(10):1181–1185. | Primary (mouse) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1101/gad.14.10.1181 · PMID 10817753 · PMCID PMC316619 |
+| R20 | Whiting DA. *Histopathologic features of alopecia areata: a new look.* Arch Dermatol 2003;139(12):1555–1559. | Primary (human biopsies, n = 50) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1001/archderm.139.12.1555 · PMID 14676070 |
+| R21 | Mackay-Wiggan J, Jabbari A, Nguyen N, et al. *Oral ruxolitinib induces hair regrowth in patients with moderate-to-severe alopecia areata.* JCI Insight 2016;1(15):e89790. | Primary (human, open-label pilot trial, n = 12) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1172/jci.insight.89790 · PMID 27699253 · PMCID PMC5033756 |
+| R22 | Kennedy Crispin M, Ko JM, Craiglow BG, et al. *Safety and efficacy of the JAK inhibitor tofacitinib citrate in patients with alopecia areata.* JCI Insight 2016;1(15):e89776. | Primary (human, open-label single-arm trial, n = 66) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1172/jci.insight.89776 · PMID 27699252 · PMCID PMC5033755 |
+| R23 | King B, Ohyama M, Kwon O, et al. *Two Phase 3 Trials of Baricitinib for Alopecia Areata.* N Engl J Med 2022;386(18):1687–1699. | Primary (human, randomized placebo-controlled phase 3, n = 1200) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1056/NEJMoa2110343 · PMID 35334197 |
+| R24 | King B, Ko J, Kwon O, et al. *Baricitinib Withdrawal and Retreatment in Patients With Severe Alopecia Areata: The BRAVE-AA1 Randomized Clinical Trial.* JAMA Dermatol 2024;160(10):1075–1081. | Primary (human, randomized withdrawal, n = 40 withdrawn) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1001/jamadermatol.2024.2734 · PMID 39141364 · PMCID PMC11325239 |
+| R25 | Ito T, Ito N, Bettermann A, Tokura Y, Takigawa M, Paus R. *Collapse and restoration of MHC class-I-dependent immune privilege: exploiting the human hair follicle as a model.* Am J Pathol 2004;164(2):623–634. | Primary (human follicles, organ culture) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1016/S0002-9440(10)63151-3 · PMID 14742267 · PMCID PMC1602279 |
+| R26 | Dai Z, Xing L, Cerise J, et al. *CXCR3 Blockade Inhibits T Cell Migration into the Skin and Prevents Development of Alopecia Areata.* J Immunol 2016;197(4):1089–1099. | Primary (mouse; human and mouse profiling) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.4049/jimmunol.1501798 · PMID 27412416 · PMCID PMC5031416 |
+| R27 | Ito T, Ito N, Saathoff M, Bettermann A, Takigawa M, Paus R. *Interferon-gamma is a potent inducer of catagen-like changes in cultured human anagen hair follicles.* Br J Dermatol 2005;152(4):623–631. | Primary (human follicles, organ culture) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1111/j.1365-2133.2005.06453.x · PMID 15840090 |
 
 ### Notes from verification
 
@@ -88,3 +96,19 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
   claim, so it was dropped. Whiting 1993 (DOI 10.1016/0190-9622(93)70106-4, PMID
   8496421) is a candidate held-out target, not yet registered, because no component
   cites it.
+- **R20–R24 (2026-12-09, A5 targets):** identifiers checked in Europe PMC by the AI
+  assistant. R24 is open access (CC BY-NC-ND), and its full text was read through
+  Europe PMC. The full texts of R21 and R22 could not be retrieved (Europe PMC returned
+  server errors), so only their abstracts were read. For R20 and R23, only abstracts
+  were read. All five are clinical or histological observations used as **held-out
+  targets** (validation-targets.md, AA1–AA5), not as parameter sources. R21–R24 are
+  drug trials. The model treats their drugs only as a reduction of JAK/STAT signalling.
+  The trials were sponsored in part by industry: R23 and R24 by Eli Lilly, under licence
+  from Incyte.
+- **R25–R27, and R8 and R9 in use (2026-12-09, A5):** only abstracts were read (R8 has
+  no indexed abstract; it is a review used for disease framing). They are cited by
+  the areata model (`models/areata.md`) for *directions* only; every rate is an
+  assumption. R9 and R26 are mouse mechanism studies, and R25 and R27 are human organ
+  culture. Each carries a transfer annotation on the citing binding. R9 keeps the
+  owner's PubMed verification.
+

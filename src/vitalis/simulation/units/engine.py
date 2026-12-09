@@ -75,6 +75,7 @@ from vitalis.simulation.units.compiler import (
     REPRESENTATION_ASSUMPTIONS,
     STATIONARY,
     CompiledUnitPopulation,
+    evaluate_environment_rules,
     stationary_weights,
 )
 
@@ -215,6 +216,7 @@ class UnitSimulation:
         #: Shared environment values (SI): base values and the values in force.
         self._env_base = [v.initial_si for v in model.environment]
         self._env = list(self._env_base)
+        self._derive_environment()
         n_vars = len(model.variables)
         self._var_lo = np.array(
             [-np.inf if v.lower_si is None else v.lower_si for v in model.variables]
@@ -285,6 +287,19 @@ class UnitSimulation:
             return np.concatenate([per_state, events])
         means = u.vars.mean(axis=0) if u.n else np.full(len(self.model.variables), np.nan)
         return np.concatenate([per_state, events, means, np.array(self._env, dtype=float)])
+
+    def _derive_environment(self) -> None:
+        """Recompute derived environment variables from the values in force (D8)."""
+        if not self.model.environment_rules:
+            return
+        try:
+            self._env = evaluate_environment_rules(
+                self.model.environment_rules,
+                self._env,
+                [v.non_negative for v in self.model.environment],
+            )
+        except ValueError as exc:
+            raise SolverError(str(exc)) from exc
 
     # -- parameters -------------------------------------------------------------------------
     def _p(self, k: int, u: Units | None = None, rows: np.ndarray | None = None) -> Any:
@@ -438,7 +453,7 @@ class UnitSimulation:
             rows = np.flatnonzero(u.state == s)
             if rows.size == 0:
                 continue
-            k = self._exits[s][0]
+            k = m.stationary_exits[s] if m.stationary_exits else self._exits[s][0]
             tr = m.transitions[k]
             biased = tr.mechanism.length_biased(rng, rows.size, self._p(k, u, rows))
             age = rng.random(rows.size) * biased
@@ -595,6 +610,14 @@ class UnitSimulation:
                     env = m.resolve_environment(iv.target)
                 except KeyError:
                     env = None
+            if env is not None and env in m.derived_environment:
+                report.error(
+                    "intervention.derived_target",
+                    f"'{m.environment[env].label}' is computed by an environment rule; "
+                    "intervene on one of its inputs instead",
+                    ref,
+                )
+                continue
             if env is not None:
                 var = m.environment[env]
                 if iv.operation.value == "multiply":
@@ -753,6 +776,9 @@ class UnitSimulation:
             k, _ = self._slot(e.payload)
             if k >= 0:
                 changed.add(k)
+            elif self.model.environment_rules:
+                # a derived variable may depend on this input: refresh every shared bridge
+                changed.update(b.transition for b in self.model.bridges if b.shared)
             else:
                 changed.update(
                     b.transition for b in self.model.bridges if b.shared and b.source == -1 - k
@@ -790,6 +816,7 @@ class UnitSimulation:
             )
         # Values in force once every event due at this instant has been applied (D3).
         clipped = {slot: self._set_current(slot)[1] for slot in {slot for slot, _ in entries}}
+        self._derive_environment()
         for slot, entry in entries:
             entry["after_si"] = self._current(slot)
             entry["clipped_to_zero"] = clipped[slot]
@@ -820,6 +847,7 @@ class UnitSimulation:
                 self._set_current((k, name))
         for i in range(len(self._env)):
             self._set_current((-1 - i, self.model.environment[i].variable))
+        self._derive_environment()
 
     # -- run ----------------------------------------------------------------------------------
     def run(
@@ -1116,6 +1144,16 @@ class UnitSimulation:
                 "Environment variables are shared by all units and constant except when an "
                 "intervention changes them."
             )
+        if m.environment_rules:
+            out.append(
+                "Derived environment variables follow their inputs at once (environment "
+                "rules, re-evaluated whenever an input changes)."
+            )
+        if m.stationary_exits:
+            out.append(
+                "The stationary start leaves empty the states reachable only through exits "
+                "whose rate is zero at time zero."
+            )
         if m.rules:
             out.append(
                 "Transition rules compute new unit values only when the unit takes their "
@@ -1176,9 +1214,25 @@ class UnitSimulation:
                 for r in m.rules
             ]
         if m.environment:
+            derived = m.derived_environment
             up["environment"] = [
-                {"variable": v.label, "unit": v.unit, "initial": v.initial_si / v.factor}
-                for v in m.environment
+                {
+                    "variable": v.label,
+                    "unit": v.unit,
+                    "initial": v.initial_si / v.factor,
+                    **({"derived": True} if i in derived else {}),
+                }
+                for i, v in enumerate(m.environment)
+            ]
+        if m.environment_rules:
+            up["environment_rules"] = [
+                {
+                    "binding": r.binding_ref,
+                    "mechanism": f"{r.mechanism.contract.key}@{r.mechanism.contract.version}",
+                    "reads": [m.environment[i].label for _p, i in r.inputs],
+                    "writes": [m.environment[i].label for _p, i in r.outputs],
+                }
+                for r in m.environment_rules
             ]
         if m.bridges:
             up["bridges"] = [
