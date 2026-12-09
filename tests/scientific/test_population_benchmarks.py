@@ -466,3 +466,43 @@ def test_final_population_validation_checks_hazard_state() -> None:
     )
     report = simulation._validate_final(population)
     assert not report.is_valid
+
+
+def test_michaelis_menten_uptake_matches_analytic_depletion_curve() -> None:
+    """A fixed-volume population follows the integrated Michaelis-Menten law.
+
+    For dS/dt = -alpha * Vmax * S/(Km + S), integration gives
+    Km*ln(S0/S) + (S0-S) = alpha*Vmax*t.
+    """
+    model, pop, cell, env = population_scaffold(
+        "mm_reference", environment_volume=Q(0.05, "nL")
+    )
+    assert env is not None
+    external, internal = species(model, env, "Substrate"), species(model, cell, "Internal")
+    model.add_binding(
+        cellular(
+            "uptake",
+            UPTAKE,
+            {
+                "external": [PortBinding(entity_id=external.id)],
+                "internal": [PortBinding(entity_id=internal.id)],
+            },
+            vmax=Q(3.0, "mM/h"),
+            km=Q(0.5, "mM"),
+        )
+    )
+    n_cells, cell_volume, initial = 10, 50.0, 1.0
+    model.set_initial(pop.id, Q(n_cells, "cells"), "count")
+    model.set_initial(cell.id, Q(cell_volume, "fL"), "volume")
+    model.set_initial(external.id, Q(initial, "mM"))
+    model.set_initial(internal.id, Q(0.0, "mM"))
+
+    result = run(model, t_end=10.0, interval=0.5)
+    external_series = result.series("Substrate")
+    # 0.05 nL = 50,000 fL; uptake capacity scales with total cell volume.
+    alpha = n_cells * cell_volume / 50_000.0
+    integrated_rate = alpha * 3.0 * result.times
+    lhs = 0.5 * np.log(initial / external_series) + (initial - external_series)
+    np.testing.assert_allclose(lhs, integrated_rate, rtol=1e-6, atol=1e-9)
+    assert np.all(np.diff(external_series) < 0)
+    assert np.all(external_series > 0)
