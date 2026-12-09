@@ -30,6 +30,7 @@ from vitalis.application.experiments import (
     RunOutcome,
     RunRecord,
     execute_run,
+    mechanism_records,
     reproduce_run,
     run_experiment,
 )
@@ -69,6 +70,7 @@ class Project:
         self.db = ProjectDatabase(root / "project.db")
         if not self.db.integrity_ok():
             raise ProjectError(f"project database at {root} failed its integrity check")
+        self._index_run_keys()
 
     # -- lifecycle -------------------------------------------------------------------------
     @classmethod
@@ -228,10 +230,21 @@ class Project:
         return [dict(r) for r in self.db.query("SELECT * FROM experiments ORDER BY created_at")]
 
     def record_outcome(self, definition: ExperimentDefinition, outcome: RunOutcome) -> RunOutcome:
-        """Persist one run: Parquet first (atomic), then the run record in a transaction."""
-        rel = Path("experiments") / str(definition.id) / "results" / f"{outcome.record.id}.parquet"
-        write_result(self.root / rel, outcome.result)
-        r = outcome.record.model_copy(update={"result_path": rel.as_posix()})
+        """Persist one run: Parquet first (atomic), then the run record in a transaction.
+
+        A reused run (``record.reused_from`` set) shares its source's result file, which
+        is immutable, instead of writing a copy."""
+        if outcome.record.reused_from is not None and outcome.record.result_path:
+            r = outcome.record
+        else:
+            rel = (
+                Path("experiments")
+                / str(definition.id)
+                / "results"
+                / f"{outcome.record.id}.parquet"
+            )
+            write_result(self.root / rel, outcome.result)
+            r = outcome.record.model_copy(update={"result_path": rel.as_posix()})
         with self.db.transaction() as conn:
             conn.execute(
                 "INSERT INTO runs(id, experiment_id, condition, replicate, seed, status, "
@@ -251,10 +264,131 @@ class Project:
                     r.finished_at.isoformat(),
                 ),
             )
-            self.db.audit(
-                conn, "run.recorded", str(r.id), f"{r.condition}#{r.replicate} {r.status}"
-            )
+            if r.status == "completed":
+                conn.execute(
+                    "INSERT INTO run_keys(run_id, run_key) VALUES (?, ?)",
+                    (str(r.id), self._key_of(definition, r)),
+                )
+            detail = f"{r.condition}#{r.replicate} {r.status}"
+            if r.reused_from is not None:
+                detail += f" (reused from {r.reused_from})"
+            self.db.audit(conn, "run.recorded", str(r.id), detail)
         return RunOutcome(record=r, result=outcome.result)
+
+    # -- reuse of identical runs ---------------------------------------------------------
+    @staticmethod
+    def _key_of(definition: ExperimentDefinition, record: RunRecord) -> str:
+        return definition.run_key(
+            record.condition,
+            record.seed,
+            record.mechanism_versions,
+            record.environment.vitalis_version,
+        )
+
+    def _index_run_keys(self) -> None:
+        """Give completed runs recorded before run keys existed (schema v1) their key."""
+        rows = self.db.query(
+            "SELECT r.record_json FROM runs r LEFT JOIN run_keys k ON k.run_id = r.id "
+            "WHERE k.run_id IS NULL AND r.status = 'completed'"
+        )
+        if not rows:
+            return
+        definitions: dict[UUID, ExperimentDefinition | None] = {}
+        keys = []
+        for row in rows:
+            record = RunRecord.model_validate_json(row["record_json"])
+            if record.experiment_id not in definitions:
+                try:
+                    definitions[record.experiment_id] = self.load_experiment(record.experiment_id)
+                except (ProjectError, OSError, ValueError):
+                    definitions[record.experiment_id] = None
+            definition = definitions[record.experiment_id]
+            if definition is not None:
+                keys.append((str(record.id), self._key_of(definition, record)))
+        with self.db.transaction() as conn:
+            conn.executemany("INSERT INTO run_keys(run_id, run_key) VALUES (?, ?)", keys)
+
+    def find_reusable(
+        self,
+        definition: ExperimentDefinition,
+        model: ModelDefinition,
+        condition: str,
+        replicate: int,
+        seed: int,
+    ) -> RunOutcome | None:
+        """A record for (condition, replicate) of ``definition`` reusing an earlier completed
+        run with the same run key, or None. Nothing is stored until it is recorded."""
+        mechanisms = mechanism_records(model, self.registry)
+        if mechanisms is None:
+            return None
+        key = definition.run_key(condition, seed, mechanisms, __version__)
+        rows = self.db.query(
+            "SELECT r.id FROM run_keys k JOIN runs r ON r.id = k.run_id "
+            "WHERE k.run_key = ? AND r.status = 'completed' ORDER BY r.finished_at LIMIT 1",
+            (key,),
+        )
+        if not rows:
+            return None
+        source = self.get_run(rows[0]["id"])
+        try:
+            result = self.load_result(source.id)  # verifies the stored data hash
+        except (ProjectError, OSError):
+            return None
+        now = utc_now()
+        record = source.model_copy(
+            update={
+                "id": new_id(),
+                "experiment_id": definition.id,
+                "experiment_config_hash": definition.config_hash(),
+                "condition": condition,
+                "replicate": replicate,
+                "seed": seed,
+                "model_id": definition.model_id,
+                "model_version": definition.model_version,
+                "started_at": now,
+                "finished_at": now,
+                "wall_time_s": 0.0,
+                "reused_from": source.reused_from or source.id,
+            }
+        )
+        return RunOutcome(record=record, result=result)
+
+    # -- cached observables --------------------------------------------------------------
+    def observable_values(
+        self, experiment_id: UUID | str, observable: str
+    ) -> list[tuple[RunRecord, float]]:
+        """``observable`` evaluated on every completed run of the experiment. Values are
+        cached in the project database: runs are immutable, so a value never goes stale."""
+        from vitalis.discovery.metrics import Observable
+
+        spec = str(Observable.parse(observable))
+        obs = Observable.parse(spec)
+        records = [r for r in self.list_runs(experiment_id) if r.status == "completed"]
+        cached = {
+            row["run_id"]: row["value"]
+            for row in self.db.query(
+                "SELECT c.run_id, c.value FROM observable_cache c JOIN runs r ON r.id = c.run_id "
+                "WHERE r.experiment_id = ? AND c.observable = ?",
+                (str(experiment_id), spec),
+            )
+        }
+        out, new = [], []
+        for record in records:
+            rid = str(record.id)
+            if rid in cached:
+                value = float("nan") if cached[rid] is None else float(cached[rid])
+            else:
+                value = obs.evaluate(self.load_result(record.id))
+                new.append((rid, spec, None if value != value else value))
+            out.append((record, value))
+        if new:
+            with self.db.transaction() as conn:
+                conn.executemany(
+                    "INSERT OR REPLACE INTO observable_cache(run_id, observable, value) "
+                    "VALUES (?, ?, ?)",
+                    new,
+                )
+        return out
 
     def run_experiment(
         self,
@@ -262,15 +396,26 @@ class Project:
         *,
         workers: int = 1,
         only_missing: bool = False,
+        reuse: bool = True,
     ) -> list[RunOutcome]:
         """Run every planned run (again), or only the missing ones.
 
-        Each run is recorded as soon as it finishes.
+        Each run is recorded as soon as it finishes. With ``reuse`` a run identical to an
+        earlier completed one (same run key) is recorded as reusing it, not executed.
         """
         definition = self.load_experiment(experiment_id)
-        plan = self.missing_runs(definition.id) if only_missing else None
+        plan = self.missing_runs(definition.id) if only_missing else definition.planned_runs()
         model = self.load_model(definition.model_id, definition.model_version)
         stored: list[RunOutcome] = []
+        if reuse:
+            to_run = []
+            for condition, replicate, seed in plan:
+                found = self.find_reusable(definition, model, condition, replicate, seed)
+                if found is None:
+                    to_run.append((condition, replicate, seed))
+                else:
+                    stored.append(self.record_outcome(definition, found))
+            plan = to_run
         run_experiment(
             definition,
             model,
@@ -305,6 +450,7 @@ class Project:
         control: RunControl | None = None,
         checkpoint_every: int | None = 50,
         on_event: Callable[[dict[str, Any]], None] | None = None,
+        reuse: bool = True,
     ) -> list[RunOutcome]:
         """Execute runs sequentially with progress events, checkpoints and resumption.
 
@@ -321,6 +467,21 @@ class Project:
         for i, (condition, replicate, seed) in enumerate(plan):
             if control is not None and control.cancelled:
                 break
+            if reuse:
+                found = self.find_reusable(definition, model, condition, replicate, seed)
+                if found is not None:
+                    stored.append(self.record_outcome(definition, found))
+                    emit(
+                        {
+                            "kind": "run_finished",
+                            "run_id": str(found.record.id),
+                            "status": found.record.status,
+                            "condition": condition,
+                            "replicate": replicate,
+                            "reused_from": str(found.record.reused_from),
+                        }
+                    )
+                    continue
             ckpt_path = self.checkpoint_path(definition.id, condition, replicate)
             resume = None
             if ckpt_path.exists():

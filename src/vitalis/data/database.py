@@ -16,7 +16,7 @@ from pathlib import Path
 
 from vitalis.domain.identifiers import utc_now
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS models (
@@ -62,6 +62,25 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 """
 
+#: Schema v2 (Sprint 8): caches. Both are derived data that can be rebuilt from run
+#: records and result files; deleting them loses nothing.
+#: * run_keys: each completed run's run key (see ExperimentDefinition.run_key), so an
+#:   identical simulation can be reused instead of executed again;
+#: * observable_cache: observable values computed from stored results.
+_SCHEMA_V2 = """
+CREATE TABLE IF NOT EXISTS run_keys (
+    run_id TEXT PRIMARY KEY REFERENCES runs(id),
+    run_key TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS run_keys_key ON run_keys(run_key);
+CREATE TABLE IF NOT EXISTS observable_cache (
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    observable TEXT NOT NULL,
+    value REAL,
+    PRIMARY KEY (run_id, observable)
+);
+"""
+
 
 class ProjectDatabase:
     def __init__(self, path: Path) -> None:
@@ -80,7 +99,10 @@ class ProjectDatabase:
             )
         if version < 1:
             self._conn.executescript(f"BEGIN;{_SCHEMA}COMMIT;")
-        self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        if version < 2:
+            self._conn.executescript(f"BEGIN;{_SCHEMA_V2}COMMIT;")
+        if version < SCHEMA_VERSION:
+            self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:

@@ -134,7 +134,9 @@ def test_experiment_worker_cancel_then_resume(project) -> None:  # type: ignore[
     while worker.finished is None:
         for event in worker.poll(timeout=0.5):
             seen.append(event.kind)
-            if event.kind == "checkpoint":
+            # pause mid-run: a checkpoint near the end of a run could be followed by the
+            # next run starting (and being cancelled) before it saves any checkpoint
+            if event.kind == "checkpoint" and event.data["time_s"] < 1500:
                 worker.pause()
             if event.kind == "paused":
                 worker.cancel()

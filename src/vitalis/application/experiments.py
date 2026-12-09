@@ -61,6 +61,17 @@ class ExperimentCondition(BaseModel):
         return data
 
 
+class SweepAxis(BaseModel):
+    """One axis of a parameter sweep: a parameter (``binding.parameter``) or an initial
+    condition (``entity`` / ``entity:variable``) and the values it takes."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    reference: str = Field(min_length=1)
+    values: tuple[Quantity, ...] = Field(min_length=1)
+    log: bool = False
+
+
 class ExperimentDefinition(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -79,6 +90,17 @@ class ExperimentDefinition(BaseModel):
     parent_experiment_id: UUID | None = None
     changes_from_parent: tuple[str, ...] = ()
     created_at: datetime = Field(default_factory=utc_now)
+    #: Set for parameter sweeps: the axes, in order. Treatments are the grid points in
+    #: row-major order (the last axis varies fastest). Omitted when unset, so other
+    #: experiments keep their content hash.
+    sweep: tuple[SweepAxis, ...] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_sweep(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if self.sweep is None:
+            data.pop("sweep", None)
+        return data
 
     @model_validator(mode="after")
     def _unique_conditions(self) -> ExperimentDefinition:
@@ -123,6 +145,32 @@ class ExperimentDefinition(BaseModel):
     def config_hash(self) -> str:
         return content_hash(self.model_dump(mode="json"))
 
+    def run_key(self, condition: str, seed: int, mechanisms: Any, vitalis_version: str) -> str:
+        """Identity of a simulation: everything that determines its result, and nothing
+        else (no names, ids or dates). Two runs with the same key compute the same thing,
+        so a completed one can be reused instead of being executed again.
+
+        ``mechanisms`` are the run's mechanism version records (key, version, contract
+        hash); the VITALIS version is included so that an upgrade never reuses results
+        computed by older code.
+        """
+        c = self.condition(condition).model_dump(mode="json")
+        return content_hash(
+            {
+                "model_hash": self.model_hash,
+                "representation": self.representation.value,
+                "solver": self.solver.model_dump(mode="json"),
+                "parameter_overrides": c["parameter_overrides"],
+                "initial_overrides": c["initial_overrides"],
+                "interventions": c.get("interventions", []),
+                "seed": int(seed),
+                "mechanisms": sorted(
+                    (str(m.binding_id), m.key, m.version, m.contract_hash) for m in mechanisms
+                ),
+                "vitalis_version": vitalis_version,
+            }
+        )
+
     def branch(self, name: str, **changes: Any) -> ExperimentDefinition:
         """Create a child experiment; every changed field is recorded."""
         forbidden = {"id", "parent_experiment_id", "changes_from_parent", "created_at"}
@@ -141,7 +189,7 @@ class ExperimentDefinition(BaseModel):
         child = ExperimentDefinition.model_validate(child.model_dump())  # re-validate
         after = child.model_dump(mode="json")
         diff = tuple(
-            f"{k}: {before[k]!r} -> {after[k]!r}"
+            f"{k}: {before.get(k)!r} -> {after.get(k)!r}"
             for k in sorted(changes)
             if before.get(k) != after.get(k)
         )
@@ -187,6 +235,32 @@ class RunRecord(BaseModel):
     result_path: str | None = None
     events: tuple[str, ...] = ()  # applied interventions / discrete events
     resumed_from_s: float | None = None  # set when completed from a checkpoint
+    #: Set when this run was not executed but reused: an earlier completed run with the
+    #: same run key (same model, configuration, overrides and seed) computed it.
+    reused_from: UUID | None = None
+
+
+def mechanism_records(
+    model: ModelDefinition, registry: MechanismRegistry
+) -> tuple[MechanismVersionRecord, ...] | None:
+    """The mechanism version records a run of ``model`` will carry, without compiling it
+    (None if a mechanism is not registered: such a run cannot be reused)."""
+    out = []
+    for b in model.bindings.values():
+        try:
+            contract = registry.get(b.mechanism_key, b.mechanism_version).contract
+        except MechanismRegistryError:
+            return None
+        out.append(
+            MechanismVersionRecord(
+                binding_id=str(b.id),
+                binding_ref=b.ref,
+                key=contract.key,
+                version=contract.version,
+                contract_hash=contract.content_hash,
+            )
+        )
+    return tuple(out)
 
 
 @dataclass(frozen=True)
