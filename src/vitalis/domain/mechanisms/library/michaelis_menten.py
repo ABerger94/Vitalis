@@ -77,6 +77,13 @@ class MichaelisMentenReaction(Mechanism):
         cls.require_dimensions(
             report, setup, "Km", setup.parameters["Km"].parsed_unit, s.unit.dimensions
         )
+        if setup.parameters["Km"].value <= 0:
+            report.error(
+                "mechanism.parameter_out_of_bounds",
+                "parameter 'Km' must be strictly positive (Km = 0 makes the rate 0/0 "
+                "when the substrate is exhausted)",
+                setup.binding_ref,
+            )
         if s.stoichiometry != 1 or p.stoichiometry != 1:
             report.error(
                 "mechanism.stoichiometry_unsupported",

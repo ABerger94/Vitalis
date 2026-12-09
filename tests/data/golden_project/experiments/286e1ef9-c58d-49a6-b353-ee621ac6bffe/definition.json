@@ -1,0 +1,45 @@
+{
+  "base_seed": 1,
+  "changes_from_parent": [],
+  "control": {
+    "description": null,
+    "initial_overrides": {},
+    "name": "control",
+    "parameter_overrides": {}
+  },
+  "created_at": "2026-12-09T13:03:38.526792Z",
+  "hypothesis": null,
+  "id": "286e1ef9-c58d-49a6-b353-ee621ac6bffe",
+  "model_hash": "e889b86a45722efbf286be841ba7812269cd5ff8c8bea8c60f452fc2b61598c1",
+  "model_id": "21a51254-e76c-4b86-8ce1-467ae1cd403f",
+  "model_version": 1,
+  "name": "golden ODE",
+  "parent_experiment_id": null,
+  "replicates": 1,
+  "representation": "continuous_concentration",
+  "solver": {
+    "atol": 1e-12,
+    "kind": "ode",
+    "max_events": 50000000,
+    "method": "LSODA",
+    "observation_interval": 0.5,
+    "rtol": 1e-08,
+    "t_end": 10.0,
+    "time_unit": "s"
+  },
+  "treatments": [
+    {
+      "description": null,
+      "initial_overrides": {},
+      "name": "fast",
+      "parameter_overrides": {
+        "catalysis.k": {
+          "uncertainty": null,
+          "unit": "1/s",
+          "valid_range": null,
+          "value": 20.0
+        }
+      }
+    }
+  ]
+}

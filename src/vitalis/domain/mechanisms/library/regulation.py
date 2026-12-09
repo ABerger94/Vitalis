@@ -17,6 +17,7 @@ from typing import ClassVar
 import numpy as np
 
 from vitalis.domain.entities import MOLECULAR_SPECIES_TYPES
+from vitalis.domain.hill import hill_fraction
 from vitalis.domain.mechanisms.base import Mechanism, MechanismSetup
 from vitalis.domain.mechanisms.contract import (
     ExecutionType,
@@ -125,12 +126,11 @@ class _HillSynthesis(Mechanism):
         self._x = self.setup.ports["regulator"][0].state_index
         self._basal = self.params["basal"]
         self._vmax = self.params["vmax"]
-        self._kn = self.params["K"] ** self.params["n"]
+        self._K = self.params["K"]
         self._n = self.params["n"]
 
     def _rate(self, x: np.ndarray) -> np.ndarray:
-        xn = np.maximum(x, 0.0) ** self._n
-        frac = self._kn / (self._kn + xn) if self.repression else xn / (self._kn + xn)
+        frac = hill_fraction(x, self._K, self._n, repression=self.repression)
         return np.asarray(self._basal + self._vmax * frac, dtype=float)
 
     def flux(self, y: np.ndarray) -> float:

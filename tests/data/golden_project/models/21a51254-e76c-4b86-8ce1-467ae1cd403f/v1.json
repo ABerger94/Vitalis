@@ -1,0 +1,357 @@
+{
+  "assumptions": [
+    "Single well-mixed compartment of constant volume.",
+    "Illustrative parameter values, not fitted to a specific enzyme."
+  ],
+  "bindings": [
+    {
+      "assumptions": [],
+      "evidence_ids": [
+        "5bdfd960-0da4-4ba6-a706-62d06054dd6c"
+      ],
+      "evidence_status": "partially_supported",
+      "id": "b9b6b181-6bc4-4155-8722-0cae7a950680",
+      "label": "binding",
+      "mechanism_key": "vitalis.kinetics.mass_action",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "k": {
+          "uncertainty": null,
+          "unit": "1/(M*s)",
+          "valid_range": null,
+          "value": 1000000.0
+        }
+      },
+      "ports": {
+        "products": [
+          {
+            "entity_id": "b8389955-b166-4fe8-b8b2-ca37b1664472",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ],
+        "reactants": [
+          {
+            "entity_id": "1c194423-23c2-43ac-84f6-ae298b12597f",
+            "stoichiometry": 1,
+            "variable": "amount"
+          },
+          {
+            "entity_id": "90591e38-868b-4796-a4fe-8140feb5e2d6",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [
+        "5bdfd960-0da4-4ba6-a706-62d06054dd6c"
+      ],
+      "evidence_status": "partially_supported",
+      "id": "c76d6d9e-06d7-46eb-945e-6179388b14fc",
+      "label": "unbinding",
+      "mechanism_key": "vitalis.kinetics.mass_action",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "k": {
+          "uncertainty": null,
+          "unit": "1/s",
+          "valid_range": null,
+          "value": 1.0
+        }
+      },
+      "ports": {
+        "products": [
+          {
+            "entity_id": "1c194423-23c2-43ac-84f6-ae298b12597f",
+            "stoichiometry": 1,
+            "variable": "amount"
+          },
+          {
+            "entity_id": "90591e38-868b-4796-a4fe-8140feb5e2d6",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ],
+        "reactants": [
+          {
+            "entity_id": "b8389955-b166-4fe8-b8b2-ca37b1664472",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [
+        "5bdfd960-0da4-4ba6-a706-62d06054dd6c"
+      ],
+      "evidence_status": "partially_supported",
+      "id": "f4b42686-1045-459f-abc3-ececacef0844",
+      "label": "catalysis",
+      "mechanism_key": "vitalis.kinetics.mass_action",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "k": {
+          "uncertainty": null,
+          "unit": "1/s",
+          "valid_range": null,
+          "value": 10.0
+        }
+      },
+      "ports": {
+        "products": [
+          {
+            "entity_id": "1c194423-23c2-43ac-84f6-ae298b12597f",
+            "stoichiometry": 1,
+            "variable": "amount"
+          },
+          {
+            "entity_id": "e5c9b5c9-941e-4e4a-b353-318ff90ecf08",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ],
+        "reactants": [
+          {
+            "entity_id": "b8389955-b166-4fe8-b8b2-ca37b1664472",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    }
+  ],
+  "description": "Elementary-step enzyme mechanism: reversible binding then catalysis.",
+  "format": "vitalis-model",
+  "graph": {
+    "entities": [
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.524450Z",
+        "description": "Free enzyme",
+        "entity_type": "protein",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "1c194423-23c2-43ac-84f6-ae298b12597f",
+        "name": "E",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.524452Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.524582Z",
+        "description": null,
+        "entity_type": "reaction",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "1d37092b-81d6-4efe-a6a4-c47c583bed35",
+        "name": "S -> P",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {},
+        "updated_at": "2026-12-09T13:03:38.524582Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.524538Z",
+        "description": null,
+        "entity_type": "metabolite",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "90591e38-868b-4796-a4fe-8140feb5e2d6",
+        "name": "S",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.524539Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.524557Z",
+        "description": "Enzyme-substrate complex",
+        "entity_type": "protein",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "b8389955-b166-4fe8-b8b2-ca37b1664472",
+        "name": "ES",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.524557Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.524569Z",
+        "description": null,
+        "entity_type": "metabolite",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "e5c9b5c9-941e-4e4a-b353-318ff90ecf08",
+        "name": "P",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.524569Z"
+      }
+    ],
+    "evidence": [
+      {
+        "authors": [
+          "L. Michaelis",
+          "M. L. Menten",
+          "G. E. Briggs",
+          "J. B. S. Haldane"
+        ],
+        "evidence_type": "established_model",
+        "id": "5bdfd960-0da4-4ba6-a706-62d06054dd6c",
+        "imported_at": "2026-12-09T13:03:38.524422Z",
+        "license": null,
+        "limitations": [
+          "Parameter values in this model are illustrative"
+        ],
+        "publication_year": null,
+        "source_identifier": null,
+        "source_url": null,
+        "supported_claims": [
+          "Reaction scheme structure"
+        ],
+        "title": "Elementary enzyme mechanism E + S <-> ES -> E + P"
+      }
+    ],
+    "relationships": [
+      {
+        "confidence": null,
+        "direction": "undirected",
+        "evidence_ids": [
+          "5bdfd960-0da4-4ba6-a706-62d06054dd6c"
+        ],
+        "evidence_status": "unvalidated",
+        "id": "0711ee33-a718-46e4-a238-4cefaeabc712",
+        "mechanism_id": "b9b6b181-6bc4-4155-8722-0cae7a950680",
+        "properties": {},
+        "relationship_type": "binds",
+        "source_entity_id": "1c194423-23c2-43ac-84f6-ae298b12597f",
+        "target_entity_id": "90591e38-868b-4796-a4fe-8140feb5e2d6"
+      },
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "615b50ad-ff33-44a6-aee8-3411229701aa",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "produces",
+        "source_entity_id": "1d37092b-81d6-4efe-a6a4-c47c583bed35",
+        "target_entity_id": "e5c9b5c9-941e-4e4a-b353-318ff90ecf08"
+      },
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "9f3f91ad-cac0-44ef-982d-17b0eaba16b0",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "consumes",
+        "source_entity_id": "1d37092b-81d6-4efe-a6a4-c47c583bed35",
+        "target_entity_id": "90591e38-868b-4796-a4fe-8140feb5e2d6"
+      },
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [
+          "5bdfd960-0da4-4ba6-a706-62d06054dd6c"
+        ],
+        "evidence_status": "unvalidated",
+        "id": "b1c87237-3f8d-4e6b-a4df-dd337e19ce88",
+        "mechanism_id": "f4b42686-1045-459f-abc3-ececacef0844",
+        "properties": {},
+        "relationship_type": "catalyzes",
+        "source_entity_id": "1c194423-23c2-43ac-84f6-ae298b12597f",
+        "target_entity_id": "1d37092b-81d6-4efe-a6a4-c47c583bed35"
+      }
+    ],
+    "schema_version": 1
+  },
+  "id": "21a51254-e76c-4b86-8ce1-467ae1cd403f",
+  "initial_conditions": [
+    {
+      "entity_id": "1c194423-23c2-43ac-84f6-ae298b12597f",
+      "value": {
+        "uncertainty": null,
+        "unit": "uM",
+        "valid_range": null,
+        "value": 1.0
+      },
+      "variable": "amount"
+    },
+    {
+      "entity_id": "90591e38-868b-4796-a4fe-8140feb5e2d6",
+      "value": {
+        "uncertainty": null,
+        "unit": "uM",
+        "valid_range": null,
+        "value": 100.0
+      },
+      "variable": "amount"
+    },
+    {
+      "entity_id": "b8389955-b166-4fe8-b8b2-ca37b1664472",
+      "value": {
+        "uncertainty": null,
+        "unit": "uM",
+        "valid_range": null,
+        "value": 0.0
+      },
+      "variable": "amount"
+    },
+    {
+      "entity_id": "e5c9b5c9-941e-4e4a-b353-318ff90ecf08",
+      "value": {
+        "uncertainty": null,
+        "unit": "uM",
+        "valid_range": null,
+        "value": 0.0
+      },
+      "variable": "amount"
+    }
+  ],
+  "name": "Enzyme kinetics (mass action)",
+  "schema_version": 1,
+  "version": 1
+}

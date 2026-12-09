@@ -308,3 +308,21 @@ def test_per_cell_data_is_stored_and_verified(tmp_path: Path) -> None:
     companion_path(path, "lineage").unlink()
     with pytest.raises(ResultIntegrityError):
         read_result(path)
+
+
+@pytest.mark.parametrize(
+    ("override", "hint"),
+    [("Cells", "'Cells:count'"), ("Cells:bogus", "'Cells:count'"), ("Medium:volume", "none")],
+)
+def test_population_initial_override_must_name_a_state_variable(override: str, hint: str) -> None:
+    """Previously ignored without error, so an experiment condition with a typo silently ran
+    the unmodified model."""
+    from vitalis.domain.validation import ModelValidationError
+
+    with pytest.raises(ModelValidationError, match=rf"override\.unknown_variable.*{hint}"):
+        compile_for(
+            build_resource_limited_population(),
+            default_registry(),
+            Representation.CELL_POPULATION,
+            initial_overrides={override: Q(5, "cells")},
+        )

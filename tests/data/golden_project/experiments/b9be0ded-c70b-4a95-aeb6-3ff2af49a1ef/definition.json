@@ -1,0 +1,57 @@
+{
+  "base_seed": 5,
+  "changes_from_parent": [],
+  "control": {
+    "description": null,
+    "initial_overrides": {},
+    "name": "control",
+    "parameter_overrides": {}
+  },
+  "created_at": "2026-12-09T13:03:38.755667Z",
+  "hypothesis": null,
+  "id": "b9be0ded-c70b-4a95-aeb6-3ff2af49a1ef",
+  "model_hash": "469eeef0bb1c34c26757ae1eddad817091138fdf72145d3e082b2c45eb63ff70",
+  "model_id": "62883a26-0f0c-4c8c-85f2-a30cee51ea98",
+  "model_version": 1,
+  "name": "golden cells",
+  "parent_experiment_id": null,
+  "replicates": 1,
+  "representation": "cell_population",
+  "solver": {
+    "atol": 1e-12,
+    "kind": "agent_based",
+    "max_events": 50000000,
+    "method": "RK45",
+    "observation_interval": 1.0,
+    "rtol": 1e-08,
+    "t_end": 8.0,
+    "time_unit": "h"
+  },
+  "treatments": [
+    {
+      "description": null,
+      "initial_overrides": {},
+      "interventions": [
+        {
+          "label": null,
+          "operation": "add",
+          "target": "Toxin",
+          "time": {
+            "uncertainty": null,
+            "unit": "h",
+            "valid_range": null,
+            "value": 2.0
+          },
+          "value": {
+            "uncertainty": null,
+            "unit": "mM",
+            "valid_range": null,
+            "value": 2.0
+          }
+        }
+      ],
+      "name": "toxin",
+      "parameter_overrides": {}
+    }
+  ]
+}

@@ -141,6 +141,8 @@ def test_michaelis_menten_has_no_count_representation(registry) -> None:  # type
     assert validate_model(model, registry, C).is_valid
     model.find_binding("mm").parameters["Km"] = Q(5, "1/s")
     assert "units.inconsistent_rate_law" in _codes(model, registry)
+    model.find_binding("mm").parameters["Km"] = Q(0, "uM")  # rate would be 0/0 at S = 0
+    assert "mechanism.parameter_out_of_bounds" in _codes(model, registry)
 
 
 def test_overrides(enzyme_model, registry) -> None:  # type: ignore[no-untyped-def]
@@ -192,3 +194,9 @@ def test_mass_action_execute_is_explicit_step(reaction_model, registry) -> None:
         compiled.index("A"): pytest.approx(-0.02),
         compiled.index("B"): pytest.approx(0.02),
     }
+
+
+def test_initial_override_of_an_unknown_variable_is_rejected(enzyme_model, registry) -> None:  # type: ignore[no-untyped-def]
+    """A typo in an experiment condition must not silently run the unmodified model."""
+    with pytest.raises(ModelValidationError, match=r"override\.unknown_variable"):
+        compile_model(enzyme_model, registry, C, initial_overrides={"S:concentration": Q(1, "uM")})

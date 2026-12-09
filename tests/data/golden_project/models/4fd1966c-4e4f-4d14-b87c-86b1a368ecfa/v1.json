@@ -1,0 +1,141 @@
+{
+  "assumptions": [
+    "Constant gene copy number and transcription rate."
+  ],
+  "bindings": [
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "0e5c7b2d-e6a6-44d7-96cd-67ef5b069144",
+      "label": "transcription",
+      "mechanism_key": "vitalis.kinetics.mass_action",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "k": {
+          "uncertainty": null,
+          "unit": "1/s",
+          "valid_range": null,
+          "value": 1.0
+        }
+      },
+      "ports": {
+        "products": [
+          {
+            "entity_id": "4b6c92bd-674e-4fdb-90f8-f1d33c7770a6",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ],
+        "reactants": []
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "6cd27b52-a6de-455d-9aa6-fa7af05959ab",
+      "label": "degradation",
+      "mechanism_key": "vitalis.kinetics.mass_action",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "k": {
+          "uncertainty": null,
+          "unit": "1/s",
+          "valid_range": null,
+          "value": 0.1
+        }
+      },
+      "ports": {
+        "products": [],
+        "reactants": [
+          {
+            "entity_id": "4b6c92bd-674e-4fdb-90f8-f1d33c7770a6",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    }
+  ],
+  "description": "Constitutive transcription and first-order mRNA degradation.",
+  "format": "vitalis-model",
+  "graph": {
+    "entities": [
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.739554Z",
+        "description": null,
+        "entity_type": "gene",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "10e5501b-d678-42f1-a1b1-aeaad553217d",
+        "name": "gene",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.739556Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.739590Z",
+        "description": null,
+        "entity_type": "rna",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "4b6c92bd-674e-4fdb-90f8-f1d33c7770a6",
+        "name": "mRNA",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.739591Z"
+      }
+    ],
+    "evidence": [],
+    "relationships": [
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "0b810ad3-d534-4ef9-93f9-084aa4d19fc7",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "encodes",
+        "source_entity_id": "10e5501b-d678-42f1-a1b1-aeaad553217d",
+        "target_entity_id": "4b6c92bd-674e-4fdb-90f8-f1d33c7770a6"
+      }
+    ],
+    "schema_version": 1
+  },
+  "id": "4fd1966c-4e4f-4d14-b87c-86b1a368ecfa",
+  "initial_conditions": [
+    {
+      "entity_id": "4b6c92bd-674e-4fdb-90f8-f1d33c7770a6",
+      "value": {
+        "uncertainty": null,
+        "unit": "molecules",
+        "valid_range": null,
+        "value": 0.0
+      },
+      "variable": "amount"
+    }
+  ],
+  "name": "mRNA birth-death",
+  "schema_version": 1,
+  "version": 1
+}

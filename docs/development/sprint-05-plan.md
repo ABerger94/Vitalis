@@ -22,23 +22,23 @@
 - [x] Add compilation regression tests for zero division thresholds and zero substrate saturation constants.
 
 ### Remaining
-- [ ] Audit all mechanism parameters for strict versus non-strict positivity requirements.
+- [x] Audit all mechanism parameters for strict versus non-strict positivity requirements (Michaelis–Menten `Km` was missing; see numerical-limits.md §5).
 - [x] Validate bridge outputs against target parameter domains at runtime, with actionable diagnostics.
 - [x] Detect non-finite fluxes, derivatives, and solver result arrays at runtime.
-- [ ] Add explicit preflight checks for all initial-state values before integration. (Runtime checks currently reject invalid states before rate evaluation.)
+- [x] Add explicit preflight checks for all initial-state values before integration. Values are finite by construction, negative and non-integer values are rejected, initial overrides must name a real state variable, and values near `atol` produce a warning.
 - [x] Reject non-finite integration states and non-positive cell/environment volumes before rate evaluation.
-- [ ] Validate positive cell volumes and positive environment volumes throughout execution.
-- [ ] Ensure invalid configurations fail before execution wherever possible.
+- [x] Validate positive cell volumes and positive environment volumes throughout execution.
+- [x] Ensure invalid configurations fail before execution wherever possible.
 
 ## Workstream 2 — Numerical stability
 
-- [ ] Add extreme-concentration and extreme-rate tests.
-- [ ] Test near-zero substrate behavior and non-negative state handling.
-- [ ] Test extreme Hill coefficients and regulator concentrations.
-- [ ] Add stiff-system reference cases.
-- [ ] Compare suitable ODE methods (LSODA, BDF, Radau, and explicit methods where appropriate).
-- [ ] Measure convergence as tolerances are tightened.
-- [ ] Establish and document numerical operating limits and failure behavior.
+- [x] Add extreme-concentration and extreme-rate tests.
+- [x] Test near-zero substrate behavior and non-negative state handling.
+- [x] Test extreme Hill coefficients and regulator concentrations.
+- [x] Add stiff-system reference cases.
+- [x] Compare suitable ODE methods (LSODA, BDF, Radau, and explicit methods where appropriate).
+- [x] Measure convergence as tolerances are tightened.
+- [x] Establish and document numerical operating limits and failure behavior.
 
 ## Workstream 3 — Scientific reference benchmarks
 
@@ -49,7 +49,7 @@
 - [x] Compare a first-order ODE decay trajectory with the matched stochastic SSA ensemble mean, using binomial standard errors at every observation.
 - [x] Add a first-order mass-action SSA ensemble benchmark against the exact binomial survivor mean and variance, including seeded replay checks.
 - [x] Add a cross-representation first-order decay check with matched concentration/count initial conditions and explicit reference-volume conversion.
-- [ ] Document benchmark equations, assumptions, tolerances, and expected statistical bounds.
+- [x] Document benchmark equations, assumptions, tolerances, and expected statistical bounds (`docs/development/benchmarks.md`, `docs/development/numerical-limits.md`).
 
 ## Workstream 4 — Stochastic experimental validation
 
@@ -62,11 +62,11 @@
 
 ## Workstream 5 — Reproducibility and regression
 
-- [ ] Verify checkpoint/resume equivalence.
-- [ ] Verify deterministic replay and result hashes.
-- [ ] Test compatibility with saved projects and historical result records.
-- [ ] Run the complete test suite, Ruff checks/format checks, and strict mypy.
-- [ ] Ensure CI reports and retains the complete verification results.
+- [x] Verify checkpoint/resume equivalence (already covered for ODE, SSA and agent runs).
+- [x] Verify deterministic replay and result hashes.
+- [x] Test compatibility with saved projects and historical result records (golden project).
+- [x] Run the complete test suite, Ruff checks/format checks, and strict mypy.
+- [x] Ensure CI reports and retains the complete verification results. CI had been failing at its lint step since Sprint 3, so it ran no tests; this is fixed and ruff is pinned to 0.17.6.
 
 ## Acceptance criteria
 
@@ -121,3 +121,45 @@ Sprint 5 is complete when:
 - Added stochastic birth-death sensitivity checks at relative steps 0.2, 0.1, and 0.05 using the same 64 replicate seeds for baseline/up/down within each step. Each estimate is assessed against its own delta-method standard error and the exact normalized sensitivity of one.
 - Calibration tests compare reported delta-method standard errors with empirical batch-to-batch spread for independent and correlated baseline/derivative noise at 10, 20, and 40 replicates per batch. A stochastic birth-death model separately validates the estimator across 30 independent batches of eight paired replicates.
 - The deterministic benchmark isolates finite-difference truncation and ODE numerical error; the stochastic benchmark reports sampling uncertainty separately. These are distinct error sources and are not combined into a single unexplained tolerance.
+
+
+### Post-merge repair and continued work
+
+**Repair of main.**
+- PR #3 merged with every bridged population model broken. Commit ccbde4a added three
+  required `CompiledBridge` fields but never passed them, so compilation raised a
+  TypeError. This failed 18 tests, the demo and the stress-response model.
+- CI did not catch it because CI had been failing at Lint since Sprint 3: ruff 0.17 also
+  formats Markdown code blocks. Both are fixed on main (48729c5, b921620).
+- Ruff is pinned to 0.17.6 in the `dev` extra so local and CI checks agree.
+
+**Workstream 1.**
+- Michaelis–Menten `Km = 0` is rejected. It made the rate 0/0 at substrate exhaustion.
+- Initial overrides naming a non-existent state variable are rejected with a list of
+  valid names. In population models they used to be ignored without error, so a typo in
+  a condition silently ran the control.
+
+**Workstream 2 (`tests/scientific/test_numerical_limits.py`, `docs/development/numerical-limits.md`).**
+- Robertson stiff benchmark across LSODA, BDF, Radau and RK45.
+- Tolerance convergence for five methods.
+- A system with a 10¹² stiffness ratio.
+- A scale sweep from 1 nM to 10⁹ mM.
+- Bugs found and fixed:
+  - Hill activation returned NaN when xⁿ overflowed, in both the mechanism and the bridge
+    mapping.
+  - Hill fractions returned 0/0 = NaN when Kⁿ underflowed.
+  - Python-float `K**n` raised `OverflowError`.
+- New `hill_fraction` keeps the literal formula wherever it is finite, so results are
+  bit-for-bit unchanged.
+- New warning `solver.atol_resolution` for initial values within 10⁴ × atol. At the
+  default atol, a 1 fM species completed with 16% error and no warning.
+
+**Workstream 5.** `tests/data/golden_project` is a small project saved by the version
+before these changes, with ODE, SSA and cell-population runs, the last using Hill
+regulation and Hill bridges. `test_golden_project.py` checks that each later version:
+- opens it;
+- verifies every stored result against its recorded hash;
+- reproduces every run bit for bit.
+
+A deliberate 1e-15 change to the Hill function makes it fail. The bit-for-bit part runs
+on Linux only: other platforms' math libraries may differ in the last bit.

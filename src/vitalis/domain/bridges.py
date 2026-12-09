@@ -21,6 +21,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vitalis.domain.evidence import EvidenceStatus
+from vitalis.domain.hill import hill_fraction
 from vitalis.domain.identifiers import new_id
 from vitalis.domain.model import PortBinding
 from vitalis.domain.units import DIMENSIONLESS, Quantity, Unit, UnitError, parse_unit
@@ -131,9 +132,7 @@ class CompiledMapping:
         x = np.maximum(np.asarray(x, dtype=float), 0.0) if self.kind != "linear" else x
         if self.kind is MappingKind.LINEAR:
             return np.asarray(p["intercept"] + p["slope"] * x, dtype=float)
-        xn = x ** p["n"]
-        kn = p["K"] ** p["n"]
-        frac = xn / (kn + xn) if self.kind is MappingKind.HILL else kn / (kn + xn)
+        frac = hill_fraction(x, p["K"], p["n"], repression=self.kind is not MappingKind.HILL)
         return np.asarray(p["baseline"] + p["amplitude"] * frac, dtype=float)
 
 

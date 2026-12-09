@@ -122,6 +122,15 @@ def _apply_overrides(
             report.error("override.unknown_entity", str(exc), ref)
             continue
         var = variable or "amount"
+        if var not in entity.state_schema:
+            available = ", ".join(f"'{entity.name}:{v}'" for v in entity.state_schema) or "none"
+            report.error(
+                "override.unknown_variable",
+                f"initial override '{ref}': '{entity.name}' has no state variable '{var}' "
+                f"(available: {available})",
+                ref,
+            )
+            continue
         initial[_key(entity.id, var)] = InitialCondition(entity_id=entity.id, variable=var, value=q)
     return params, initial
 

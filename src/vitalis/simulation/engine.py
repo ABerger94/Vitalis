@@ -122,6 +122,33 @@ def validate_final_state(
     return report
 
 
+#: Initial values closer than this factor to ``atol`` are resolved poorly by the ODE
+#: integrator (measured: ~2.5% error for a decaying species at 1e3 x atol, ~16% at 1x).
+ATOL_RESOLUTION_FACTOR = 1e4
+
+
+def tolerance_preflight(model: CompiledModel, atol: float) -> ValidationReport:
+    """Warn about non-zero initial values too small for the absolute tolerance (SI units).
+
+    The integrator controls error to about ``atol + rtol * |y|``, so a species whose
+    magnitude is comparable to ``atol`` is only resolved to ``atol``: the run completes
+    but that species' relative accuracy is poor. Values that only become small later
+    (decay) cannot be checked in advance."""
+    report = ValidationReport()
+    limit = ATOL_RESOLUTION_FACTOR * atol
+    for v, y in zip(model.variables, model.y0, strict=True):
+        if y != 0 and abs(y) < limit:
+            report.warning(
+                "solver.atol_resolution",
+                f"'{v.name}' starts at {y / v.si_factor:g} {v.unit}, within "
+                f"{ATOL_RESOLUTION_FACTOR:g} x atol ({atol:g} in SI units); its relative "
+                f"accuracy will be poor. Lower atol (e.g. to {abs(y) * 1e-6:.1e}) "
+                "or rescale the model.",
+                v.key,
+            )
+    return report
+
+
 ProgressCallback = Callable[[float], None]
 CheckpointCallback = Callable[[Checkpoint], None]
 
@@ -183,6 +210,8 @@ class Simulation:
         self.lifecycle.transition(S.VALIDATING)
         solver = get_solver(cfg.kind)
         report.extend(solver.validate_model(model))
+        if cfg.kind is SolverKind.ODE:
+            report.extend(tolerance_preflight(model, cfg.atol))
         iv_report, events = compile_interventions(model, self.interventions)
         report.extend(iv_report)
         if not report.is_valid:

@@ -1,0 +1,907 @@
+{
+  "assumptions": [
+    "Parameter values are illustrative, not fitted to an organism."
+  ],
+  "bindings": [
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "1901169f-d144-46a7-800d-dfa993550183",
+      "label": "glycolysis",
+      "mechanism_key": "vitalis.kinetics.mass_action",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "k": {
+          "uncertainty": null,
+          "unit": "1/h",
+          "valid_range": null,
+          "value": 2.0
+        }
+      },
+      "ports": {
+        "products": [
+          {
+            "entity_id": "afd15016-e689-4a0f-8bcf-e97878698fa2",
+            "stoichiometry": 2,
+            "variable": "amount"
+          }
+        ],
+        "reactants": [
+          {
+            "entity_id": "ec8b073f-14e2-421f-b0d6-1abacc8bb80c",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "2b8243dc-aac1-4bc3-9f92-587ddc37cc8e",
+      "label": "division",
+      "mechanism_key": "vitalis.cellular.division",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "partition_cv": {
+          "uncertainty": null,
+          "unit": "1",
+          "valid_range": null,
+          "value": 0.1
+        },
+        "volume_threshold": {
+          "uncertainty": null,
+          "unit": "fL",
+          "valid_range": null,
+          "value": 100.0
+        }
+      },
+      "ports": {
+        "cell": [
+          {
+            "entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+            "stoichiometry": 1,
+            "variable": "volume"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "4cb8e837-a722-4bce-bd34-005b679f5b35",
+      "label": "growth",
+      "mechanism_key": "vitalis.cellular.growth",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "cost": {
+          "uncertainty": null,
+          "unit": "mM",
+          "valid_range": null,
+          "value": 1.0
+        },
+        "ks": {
+          "uncertainty": null,
+          "unit": "mM",
+          "valid_range": null,
+          "value": 0.2
+        }
+      },
+      "ports": {
+        "cell": [
+          {
+            "entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+            "stoichiometry": 1,
+            "variable": "volume"
+          }
+        ],
+        "substrate": [
+          {
+            "entity_id": "ec8b073f-14e2-421f-b0d6-1abacc8bb80c",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "662b13ea-82a6-4380-95c2-990217913839",
+      "label": "uptake",
+      "mechanism_key": "vitalis.cellular.uptake",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "km": {
+          "uncertainty": null,
+          "unit": "mM",
+          "valid_range": null,
+          "value": 0.5
+        },
+        "vmax": {
+          "uncertainty": null,
+          "unit": "mM/h",
+          "valid_range": null,
+          "value": 4.0
+        }
+      },
+      "ports": {
+        "external": [
+          {
+            "entity_id": "89c2262a-0bdb-4c2b-a380-231fe62cb261",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ],
+        "internal": [
+          {
+            "entity_id": "ec8b073f-14e2-421f-b0d6-1abacc8bb80c",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "6868ff01-a764-462c-ae65-bf925ed32377",
+      "label": "detoxification",
+      "mechanism_key": "vitalis.kinetics.mass_action",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "k": {
+          "uncertainty": null,
+          "unit": "1/(mM^2*h)",
+          "valid_range": null,
+          "value": 4.0
+        }
+      },
+      "ports": {
+        "products": [
+          {
+            "entity_id": "c5734926-106f-4b78-91cb-220fa07d06d1",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ],
+        "reactants": [
+          {
+            "entity_id": "a2703fd5-004c-493c-aba3-502d3c5611b1",
+            "stoichiometry": 1,
+            "variable": "amount"
+          },
+          {
+            "entity_id": "c5734926-106f-4b78-91cb-220fa07d06d1",
+            "stoichiometry": 1,
+            "variable": "amount"
+          },
+          {
+            "entity_id": "afd15016-e689-4a0f-8bcf-e97878698fa2",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "7274a952-96f0-4217-89a7-de906c6b6be2",
+      "label": "toxin entry",
+      "mechanism_key": "vitalis.cellular.passive_transport",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "rate": {
+          "uncertainty": null,
+          "unit": "1/h",
+          "valid_range": null,
+          "value": 2.0
+        }
+      },
+      "ports": {
+        "external": [
+          {
+            "entity_id": "83dfc932-143e-4b27-ad96-53c0ebeb1b24",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ],
+        "internal": [
+          {
+            "entity_id": "a2703fd5-004c-493c-aba3-502d3c5611b1",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "87a83f61-f64a-48d9-b7ae-f509b1474cce",
+      "label": "ATP use",
+      "mechanism_key": "vitalis.kinetics.mass_action",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "k": {
+          "uncertainty": null,
+          "unit": "1/h",
+          "valid_range": null,
+          "value": 1.0
+        }
+      },
+      "ports": {
+        "products": [],
+        "reactants": [
+          {
+            "entity_id": "afd15016-e689-4a0f-8bcf-e97878698fa2",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "880ca24c-8973-4b2a-bd42-2a492c027a8b",
+      "label": "Detox turnover",
+      "mechanism_key": "vitalis.kinetics.mass_action",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "k": {
+          "uncertainty": null,
+          "unit": "1/h",
+          "valid_range": null,
+          "value": 0.3
+        }
+      },
+      "ports": {
+        "products": [],
+        "reactants": [
+          {
+            "entity_id": "c5734926-106f-4b78-91cb-220fa07d06d1",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "90b91f54-501a-4556-a648-ba87d61237e4",
+      "label": "toxicity",
+      "mechanism_key": "vitalis.cellular.death",
+      "mechanism_version": "1.0.0",
+      "parameters": {},
+      "ports": {
+        "cell": [
+          {
+            "entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+            "stoichiometry": 1,
+            "variable": "volume"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "d9e38516-89b9-4cc8-adfb-d9b32aa08eb3",
+      "label": "starvation",
+      "mechanism_key": "vitalis.cellular.death",
+      "mechanism_version": "1.0.0",
+      "parameters": {},
+      "ports": {
+        "cell": [
+          {
+            "entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+            "stoichiometry": 1,
+            "variable": "volume"
+          }
+        ]
+      }
+    },
+    {
+      "assumptions": [],
+      "evidence_ids": [],
+      "evidence_status": "unvalidated",
+      "id": "e1fb794e-92b8-4b34-aa3a-90a2d114cdb4",
+      "label": "stress response",
+      "mechanism_key": "vitalis.regulation.hill_activation",
+      "mechanism_version": "1.0.0",
+      "parameters": {
+        "K": {
+          "uncertainty": null,
+          "unit": "mM",
+          "valid_range": null,
+          "value": 0.2
+        },
+        "basal": {
+          "uncertainty": null,
+          "unit": "mM/h",
+          "valid_range": null,
+          "value": 0.01
+        },
+        "n": {
+          "uncertainty": null,
+          "unit": "1",
+          "valid_range": null,
+          "value": 2.0
+        },
+        "vmax": {
+          "uncertainty": null,
+          "unit": "mM/h",
+          "valid_range": null,
+          "value": 1.5
+        }
+      },
+      "ports": {
+        "product": [
+          {
+            "entity_id": "c5734926-106f-4b78-91cb-220fa07d06d1",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ],
+        "regulator": [
+          {
+            "entity_id": "a2703fd5-004c-493c-aba3-502d3c5611b1",
+            "stoichiometry": 1,
+            "variable": "amount"
+          }
+        ]
+      }
+    }
+  ],
+  "bridges": [
+    {
+      "aggregation": "per_individual",
+      "approximations": [
+        "Damage is instantaneous: no accumulated-damage memory."
+      ],
+      "assumptions": [
+        "Toxin damage is the only toxin-dependent cause of death."
+      ],
+      "evidence_ids": [],
+      "id": "194cafca-4de6-4847-baa8-c186c9f739a6",
+      "label": "toxin -> toxicity hazard",
+      "mapping": {
+        "kind": "hill",
+        "parameters": {
+          "K": {
+            "uncertainty": null,
+            "unit": "mM",
+            "valid_range": null,
+            "value": 0.5
+          },
+          "amplitude": {
+            "uncertainty": null,
+            "unit": "1/h",
+            "valid_range": null,
+            "value": 0.6
+          },
+          "baseline": {
+            "uncertainty": null,
+            "unit": "1/h",
+            "valid_range": null,
+            "value": 0.0
+          },
+          "n": {
+            "uncertainty": null,
+            "unit": "1",
+            "valid_range": null,
+            "value": 3.0
+          }
+        }
+      },
+      "source": {
+        "entity_id": "a2703fd5-004c-493c-aba3-502d3c5611b1",
+        "stoichiometry": 1,
+        "variable": "amount"
+      },
+      "target_binding_id": "90b91f54-501a-4556-a648-ba87d61237e4",
+      "target_parameter": "hazard",
+      "uncertainty": null,
+      "update": "continuous",
+      "validation_status": "artificial"
+    },
+    {
+      "aggregation": "per_individual",
+      "approximations": [
+        "A single threshold-like response replaces the apoptosis pathway."
+      ],
+      "assumptions": [
+        "Energy depletion, not damage, dominates cell death."
+      ],
+      "evidence_ids": [],
+      "id": "4f1a6b88-eff3-432b-b531-3323ab5d8f14",
+      "label": "ATP -> starvation hazard",
+      "mapping": {
+        "kind": "hill_repression",
+        "parameters": {
+          "K": {
+            "uncertainty": null,
+            "unit": "mM",
+            "valid_range": null,
+            "value": 0.2
+          },
+          "amplitude": {
+            "uncertainty": null,
+            "unit": "1/h",
+            "valid_range": null,
+            "value": 0.3
+          },
+          "baseline": {
+            "uncertainty": null,
+            "unit": "1/h",
+            "valid_range": null,
+            "value": 0.005
+          },
+          "n": {
+            "uncertainty": null,
+            "unit": "1",
+            "valid_range": null,
+            "value": 4.0
+          }
+        }
+      },
+      "source": {
+        "entity_id": "afd15016-e689-4a0f-8bcf-e97878698fa2",
+        "stoichiometry": 1,
+        "variable": "amount"
+      },
+      "target_binding_id": "d9e38516-89b9-4cc8-adfb-d9b32aa08eb3",
+      "target_parameter": "hazard",
+      "uncertainty": null,
+      "update": "continuous",
+      "validation_status": "artificial"
+    },
+    {
+      "aggregation": "per_individual",
+      "approximations": [
+        "ATP stands in for the whole energy charge (ATP/ADP/AMP)."
+      ],
+      "assumptions": [
+        "Growth capacity saturates with the cell's energy charge."
+      ],
+      "evidence_ids": [],
+      "id": "744f6ab6-0d60-4068-9c58-aaa9384da47a",
+      "label": "ATP -> growth rate",
+      "mapping": {
+        "kind": "hill",
+        "parameters": {
+          "K": {
+            "uncertainty": null,
+            "unit": "mM",
+            "valid_range": null,
+            "value": 1.0
+          },
+          "amplitude": {
+            "uncertainty": null,
+            "unit": "1/h",
+            "valid_range": null,
+            "value": 0.4
+          },
+          "baseline": {
+            "uncertainty": null,
+            "unit": "1/h",
+            "valid_range": null,
+            "value": 0.0
+          },
+          "n": {
+            "uncertainty": null,
+            "unit": "1",
+            "valid_range": null,
+            "value": 2.0
+          }
+        }
+      },
+      "source": {
+        "entity_id": "afd15016-e689-4a0f-8bcf-e97878698fa2",
+        "stoichiometry": 1,
+        "variable": "amount"
+      },
+      "target_binding_id": "4cb8e837-a722-4bce-bd34-005b679f5b35",
+      "target_parameter": "mu_max",
+      "uncertainty": null,
+      "update": "continuous",
+      "validation_status": "artificial"
+    }
+  ],
+  "description": "Energy metabolism, growth and division (as in the resource-limited population), plus a toxin stress response: toxin entry, induced detoxification that costs ATP, and toxin-dependent death competing with starvation.",
+  "format": "vitalis-model",
+  "graph": {
+    "entities": [
+      {
+        "biological_scale": "ecosystem",
+        "created_at": "2026-12-09T13:03:38.752577Z",
+        "description": null,
+        "entity_type": "environment",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "36589da9-40ed-49a7-b053-4e071c445c08",
+        "name": "Medium",
+        "properties": {
+          "volume": {
+            "allowed_values": null,
+            "source_references": [],
+            "uncertainty": null,
+            "unit": "nL",
+            "valid_range": null,
+            "value": 0.15
+          }
+        },
+        "source_references": [],
+        "state_schema": {},
+        "updated_at": "2026-12-09T13:03:38.752577Z"
+      },
+      {
+        "biological_scale": "population",
+        "created_at": "2026-12-09T13:03:38.752526Z",
+        "description": null,
+        "entity_type": "population",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "6a632c89-6830-4064-9760-9726d3c15ce1",
+        "name": "Cells",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "count": {
+            "description": "Number of living cells",
+            "name": "count",
+            "non_negative": true,
+            "unit": "cells"
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.752527Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.752886Z",
+        "description": null,
+        "entity_type": "molecule",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "83dfc932-143e-4b27-ad96-53c0ebeb1b24",
+        "name": "Toxin",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.752889Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.752587Z",
+        "description": null,
+        "entity_type": "metabolite",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "89c2262a-0bdb-4c2b-a380-231fe62cb261",
+        "name": "Glucose",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.752587Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.752910Z",
+        "description": null,
+        "entity_type": "molecule",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "a2703fd5-004c-493c-aba3-502d3c5611b1",
+        "name": "Toxin_in",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.752911Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.752620Z",
+        "description": null,
+        "entity_type": "metabolite",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "afd15016-e689-4a0f-8bcf-e97878698fa2",
+        "name": "ATP",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.752621Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.752926Z",
+        "description": null,
+        "entity_type": "protein",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "c5734926-106f-4b78-91cb-220fa07d06d1",
+        "name": "Detox",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.752926Z"
+      },
+      {
+        "biological_scale": "molecular",
+        "created_at": "2026-12-09T13:03:38.752605Z",
+        "description": null,
+        "entity_type": "metabolite",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "ec8b073f-14e2-421f-b0d6-1abacc8bb80c",
+        "name": "Glucose_in",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "amount": {
+            "description": null,
+            "name": "amount",
+            "non_negative": true,
+            "unit": null
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.752605Z"
+      },
+      {
+        "biological_scale": "cellular",
+        "created_at": "2026-12-09T13:03:38.752546Z",
+        "description": null,
+        "entity_type": "cell_type",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+        "name": "Cell",
+        "properties": {},
+        "source_references": [],
+        "state_schema": {
+          "volume": {
+            "description": "Cell volume",
+            "name": "volume",
+            "non_negative": true,
+            "unit": "fL"
+          }
+        },
+        "updated_at": "2026-12-09T13:03:38.752547Z"
+      }
+    ],
+    "evidence": [],
+    "relationships": [
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "01a05aae-bd62-433c-a9c0-88fe7503e0ce",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "contains",
+        "source_entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+        "target_entity_id": "c5734926-106f-4b78-91cb-220fa07d06d1"
+      },
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "13761e0a-2f32-4ba2-a643-b9c4c8b7b652",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "contains",
+        "source_entity_id": "36589da9-40ed-49a7-b053-4e071c445c08",
+        "target_entity_id": "89c2262a-0bdb-4c2b-a380-231fe62cb261"
+      },
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "23031632-778b-4cc3-9e18-1861c99f94d6",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "consumes",
+        "source_entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+        "target_entity_id": "89c2262a-0bdb-4c2b-a380-231fe62cb261"
+      },
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "33951022-cec4-4541-af26-71322b3c68ae",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "contains",
+        "source_entity_id": "6a632c89-6830-4064-9760-9726d3c15ce1",
+        "target_entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1"
+      },
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "919c8cee-3150-4c65-9d61-375254060edd",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "contains",
+        "source_entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+        "target_entity_id": "a2703fd5-004c-493c-aba3-502d3c5611b1"
+      },
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "bd185736-72e3-4f56-b8a5-e0cef6c10ecf",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "contains",
+        "source_entity_id": "36589da9-40ed-49a7-b053-4e071c445c08",
+        "target_entity_id": "83dfc932-143e-4b27-ad96-53c0ebeb1b24"
+      },
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "de041e99-7844-456b-a65a-84bca202541a",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "contains",
+        "source_entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+        "target_entity_id": "afd15016-e689-4a0f-8bcf-e97878698fa2"
+      },
+      {
+        "confidence": null,
+        "direction": "directed",
+        "evidence_ids": [],
+        "evidence_status": "unvalidated",
+        "id": "f7b4d7ac-df76-40c3-a602-ca4bd4310199",
+        "mechanism_id": null,
+        "properties": {},
+        "relationship_type": "contains",
+        "source_entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+        "target_entity_id": "ec8b073f-14e2-421f-b0d6-1abacc8bb80c"
+      }
+    ],
+    "schema_version": 1
+  },
+  "id": "62883a26-0f0c-4c8c-85f2-a30cee51ea98",
+  "initial_conditions": [
+    {
+      "entity_id": "6a632c89-6830-4064-9760-9726d3c15ce1",
+      "value": {
+        "uncertainty": null,
+        "unit": "cells",
+        "valid_range": null,
+        "value": 20.0
+      },
+      "variable": "count"
+    },
+    {
+      "entity_id": "83dfc932-143e-4b27-ad96-53c0ebeb1b24",
+      "value": {
+        "uncertainty": null,
+        "unit": "mM",
+        "valid_range": null,
+        "value": 0.0
+      },
+      "variable": "amount"
+    },
+    {
+      "entity_id": "89c2262a-0bdb-4c2b-a380-231fe62cb261",
+      "value": {
+        "uncertainty": null,
+        "unit": "mM",
+        "valid_range": null,
+        "value": 2.0
+      },
+      "variable": "amount"
+    },
+    {
+      "entity_id": "a2703fd5-004c-493c-aba3-502d3c5611b1",
+      "value": {
+        "uncertainty": null,
+        "unit": "mM",
+        "valid_range": null,
+        "value": 0.0
+      },
+      "variable": "amount"
+    },
+    {
+      "entity_id": "afd15016-e689-4a0f-8bcf-e97878698fa2",
+      "value": {
+        "uncertainty": null,
+        "unit": "mM",
+        "valid_range": null,
+        "value": 1.5
+      },
+      "variable": "amount"
+    },
+    {
+      "entity_id": "c5734926-106f-4b78-91cb-220fa07d06d1",
+      "value": {
+        "uncertainty": null,
+        "unit": "mM",
+        "valid_range": null,
+        "value": 0.0
+      },
+      "variable": "amount"
+    },
+    {
+      "entity_id": "ec8b073f-14e2-421f-b0d6-1abacc8bb80c",
+      "value": {
+        "uncertainty": null,
+        "unit": "mM",
+        "valid_range": null,
+        "value": 0.5
+      },
+      "variable": "amount"
+    },
+    {
+      "entity_id": "ef703f9a-fa08-4b99-9ee3-63a05e5b1db1",
+      "value": {
+        "uncertainty": null,
+        "unit": "fL",
+        "valid_range": null,
+        "value": 60.0
+      },
+      "variable": "volume"
+    }
+  ],
+  "name": "Stress-responsive cell population",
+  "schema_version": 1,
+  "version": 1
+}
