@@ -640,7 +640,7 @@ def test_first_order_stochastic_decay_matches_binomial_ensemble() -> None:
         BiologicalEntity(entity_type=EntityType.METABOLITE, name="A")
     )
     model.add_binding(mass_action("A degradation", [(substrate, 1)], [], Q(rate, "1/h")))
-    model.set_initial(substrate.id, Q(n0, "cells"))
+    model.set_initial(substrate.id, Q(n0, "molecules"))
 
     compiled = compile_for(model, default_registry(), Representation.COUNT)
     config = SolverConfiguration(
