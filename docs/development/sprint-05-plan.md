@@ -46,7 +46,7 @@
 - [x] Add an analytic Michaelis–Menten uptake/depletion trajectory benchmark.
 - [x] Add analytic first- and second-order mass-action decay benchmarks.
 - [x] Add an analytic passive-transport equilibration benchmark.
-- [ ] Add deterministic-versus-stochastic ensemble comparisons for systems with known moment equations.
+- [x] Add a first-order mass-action SSA ensemble benchmark against the exact binomial survivor mean and variance, including seeded replay checks.
 - [ ] Add cross-representation checks where the deterministic model is the appropriate ensemble limit.
 - [ ] Document benchmark equations, assumptions, tolerances, and expected statistical bounds.
 
@@ -103,4 +103,4 @@ Sprint 5 is complete when:
 - Added a two-compartment passive-transport reference case with a closed-form exponential relaxation and volume-weighted equilibrium.
 
 - Added first-order and second-order mass-action decay tests against closed-form concentration trajectories.
-- Added Hill activation and repression tests against closed-form transient trajectories driven by a first-order decaying regulator (Hill coefficient n=1).
+- Added Hill activation and repression tests against closed-form transient trajectories driven by a first-order decaying regulator (Hill coefficient n=1).\n- Added 100-replicate Gillespie validation for first-order molecular decay against its exact binomial survivor distribution, checking ensemble mean, sample variance, and seeded replay.
