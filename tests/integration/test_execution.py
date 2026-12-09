@@ -179,7 +179,7 @@ def test_cli_run_versions_diff_and_sensitivity(tmp_path: Path, enzyme_model, cap
     assert main(["diff", str(root), "enzyme"]) == 0
     assert "10.0 -> 20.0" in capsys.readouterr().out
     assert main(["run", str(root), "enzyme v2", "--workers", "2"]) == 0
-    assert "recorded 2 runs (0 failed); 0 still missing" in capsys.readouterr().out
+    assert "recorded 2 runs (0 reused, 0 failed); 0 still missing" in capsys.readouterr().out
     assert main(["run", str(root), str(exp.id)[:8]]) == 0  # nothing left to run
     assert "recorded 0 runs" in capsys.readouterr().out
     assert main(["sensitivity", str(root), "enzyme v2", "-o", "max:ES"]) == 0
