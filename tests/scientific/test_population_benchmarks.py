@@ -28,7 +28,7 @@ from vitalis.domain.validation import ModelValidationError
 from vitalis.simulation.factory import compile_for, create_simulation
 from vitalis.simulation.lifecycle import SimulationStatus
 from vitalis.simulation.results import SimulationResult
-from vitalis.simulation.solvers.base import SolverConfiguration, SolverKind
+from vitalis.simulation.solvers.base import SolverConfiguration, SolverError, SolverKind
 
 pytestmark = pytest.mark.scientific
 
@@ -398,3 +398,68 @@ def test_zero_uptake_saturation_constant_is_rejected_during_compilation() -> Non
             Representation.CELL_POPULATION,
             parameter_overrides={"uptake.km": Q(0, "mM")},
         )
+
+
+def test_non_finite_population_state_is_rejected_before_derivative_evaluation() -> None:
+    model = compile_for(
+        growth_model(1, 50.0, 0.2),
+        default_registry(),
+        Representation.CELL_POPULATION,
+    )
+    simulation = create_simulation(
+        model,
+        SolverConfiguration(
+            kind=SolverKind.AGENT_BASED, t_end=1, observation_interval=0.1, time_unit="h"
+        ),
+        seed=1,
+    )
+    invalid_x = model.x0.reshape(1, -1).copy()
+    invalid_x[0, 0] = np.nan
+    with pytest.raises(SolverError, match="non-finite"):
+        simulation._derivatives(invalid_x, model.env0)
+
+
+def test_non_positive_cell_volume_is_rejected_during_derivative_evaluation() -> None:
+    model = compile_for(
+        growth_model(1, 50.0, 0.2),
+        default_registry(),
+        Representation.CELL_POPULATION,
+    )
+    simulation = create_simulation(
+        model,
+        SolverConfiguration(
+            kind=SolverKind.AGENT_BASED, t_end=1, observation_interval=0.1, time_unit="h"
+        ),
+        seed=1,
+    )
+    invalid_x = model.x0.reshape(1, -1).copy()
+    invalid_x[0, model.volume_index] = 0.0
+    with pytest.raises(SolverError, match="volume"):
+        simulation._derivatives(invalid_x, model.env0)
+
+
+def test_final_population_validation_checks_hazard_state() -> None:
+    from vitalis.simulation.agents.engine import Population
+
+    model = compile_for(
+        growth_model(1, 50.0, 0.2),
+        default_registry(),
+        Representation.CELL_POPULATION,
+    )
+    simulation = create_simulation(
+        model,
+        SolverConfiguration(
+            kind=SolverKind.AGENT_BASED, t_end=1, observation_interval=0.1, time_unit="h"
+        ),
+        seed=1,
+    )
+    population = Population(
+        X=model.x0.reshape(1, -1).copy(),
+        ids=np.array([0]),
+        H=np.array([float("nan")]),
+        E=np.array([1.0]),
+        env=model.env0.copy(),
+        next_id=1,
+    )
+    report = simulation._validate_final(population)
+    assert not report.is_valid
