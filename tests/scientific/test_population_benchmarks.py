@@ -18,6 +18,7 @@ from vitalis.biology.cellular.examples import (
     UPTAKE,
     build_resource_limited_population,
     cellular,
+    mass_action,
     population_scaffold,
     species,
 )
@@ -541,3 +542,37 @@ def test_passive_transport_matches_analytic_compartment_equilibration() -> None:
     expected_external = equilibrium + alpha / (1.0 + alpha) * difference
     np.testing.assert_allclose(result.series("Signal"), expected_external, rtol=1e-6, atol=1e-9)
     np.testing.assert_allclose(result.final("Signal"), equilibrium, rtol=1e-5)
+
+
+def test_first_order_mass_action_decay_matches_analytic_solution() -> None:
+    """For A -> ∅ with rate k[A], concentration follows A0 * exp(-k*t)."""
+    model, pop, cell, _ = population_scaffold("first_order_decay", environment=None)
+    substrate = species(model, cell, "A")
+    model.add_binding(mass_action("A degradation", [(substrate, 1)], [], Q(0.7, "1/h")))
+    model.set_initial(pop.id, Q(1, "cells"), "count")
+    model.set_initial(cell.id, Q(50, "fL"), "volume")
+    initial, rate = 2.0, 0.7
+    model.set_initial(substrate.id, Q(initial, "mM"))
+
+    result = run(model, t_end=5.0, interval=0.1)
+    expected = initial * np.exp(-rate * result.times)
+    np.testing.assert_allclose(result.series("A"), expected, rtol=1e-6, atol=1e-10)
+    assert np.all(result.series("A") > 0)
+    assert np.all(np.diff(result.series("A")) < 0)
+
+
+def test_second_order_mass_action_decay_matches_analytic_solution() -> None:
+    """For 2A -> ∅ with rate k[A]^2, A = A0 / (1 + 2*k*A0*t)."""
+    model, pop, cell, _ = population_scaffold("second_order_decay", environment=None)
+    substrate = species(model, cell, "A")
+    model.add_binding(mass_action("A dimerization sink", [(substrate, 2)], [], Q(0.2, "1/(mM*h)")))
+    model.set_initial(pop.id, Q(1, "cells"), "count")
+    model.set_initial(cell.id, Q(50, "fL"), "volume")
+    initial, rate = 1.5, 0.2
+    model.set_initial(substrate.id, Q(initial, "mM"))
+
+    result = run(model, t_end=5.0, interval=0.1)
+    expected = initial / (1.0 + 2.0 * rate * initial * result.times)
+    np.testing.assert_allclose(result.series("A"), expected, rtol=1e-6, atol=1e-10)
+    assert np.all(result.series("A") > 0)
+    assert np.all(np.diff(result.series("A")) < 0)
