@@ -15,6 +15,7 @@ from vitalis.application import projects as projects_module
 from vitalis.application.experiments import ExperimentDefinition
 from vitalis.application.projects import Project
 from vitalis.biology.molecular.examples import build_birth_death_model
+from vitalis.data.database import SCHEMA_VERSION
 from vitalis.discovery import metrics
 from vitalis.discovery.sweeps import (
     MAX_GRID_POINTS,
@@ -218,7 +219,7 @@ def test_old_projects_migrate_without_vouching_for_unkeyed_runs(tmp_path: Path) 
         # ... but runs simulated now are indexed, and the golden runs still reproduce
         assert len(project.db.query("SELECT run_id FROM run_keys")) == len(outs)
     with sqlite3.connect(root / "project.db") as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
 
 
 def test_v2_keys_and_cached_values_are_dropped_on_upgrade(tmp_path: Path, enzyme_model) -> None:  # type: ignore[no-untyped-def]

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from vitalis.domain.identifiers import utc_now
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS models (
@@ -83,6 +83,30 @@ CREATE TABLE IF NOT EXISTS observable_cache (
 """
 
 
+#: Schema v4 (Sprint A1): an index of review records. The documents under
+#: ``reviews/<id>.json`` are authoritative; ``document_hash`` detects tampering.
+_SCHEMA_V4 = """
+CREATE TABLE IF NOT EXISTS reviews (
+    id TEXT PRIMARY KEY,
+    model_id TEXT NOT NULL,
+    model_version INTEGER NOT NULL,
+    level TEXT NOT NULL,
+    revokes TEXT REFERENCES reviews(id),
+    document_path TEXT NOT NULL,
+    document_hash TEXT NOT NULL,
+    recorded_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review_scope (
+    review_id TEXT NOT NULL REFERENCES reviews(id),
+    component_kind TEXT NOT NULL,
+    component_id TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    PRIMARY KEY (review_id, component_kind, component_id)
+);
+CREATE INDEX IF NOT EXISTS review_scope_hash ON review_scope(content_hash);
+"""
+
+
 class ProjectDatabase:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -109,6 +133,8 @@ class ProjectDatabase:
             self._conn.executescript(
                 "BEGIN;DELETE FROM run_keys;DELETE FROM observable_cache;COMMIT;"
             )
+        if version < 4:
+            self._conn.executescript(f"BEGIN;{_SCHEMA_V4}COMMIT;")
         if version < SCHEMA_VERSION:
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

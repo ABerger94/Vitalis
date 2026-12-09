@@ -15,6 +15,8 @@ than silently tolerated.
 | Audit trail | `audit_log` table | — | append-only by convention |
 | Run key (content key for reuse) | derived from the run record, its experiment, the software environment and a fingerprint of the simulation code | `run_keys` table (schema v3) | written only for runs the recording process simulated itself, from the start; a reuse still verifies the source's data hash |
 | Observable values | derived from the observation data | `observable_cache` table (schema v3) | keyed by immutable run id, normalized spec and a fingerprint of the evaluating code; safe to delete |
+| Review record (reviewer, level, scope pinned by component content hashes, composition, findings; revocations are records too) | `reviews/<id>.json` | `reviews` and `review_scope` tables (schema v4): document path and **document hash**, scope hashes for lookup | document hash checked on every load; never edited or deleted, only revoked |
+| Review state of a run | snapshot in the run record (`review`), taken when the run is recorded | — | fixed; the current state is recomputed from review records whenever it is shown |
 
 A **reused run** (`reused_from` set) has its own run record but shares the source run's
 Parquet file. Its data hash is the source's and is verified on every load. The two cache

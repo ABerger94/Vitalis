@@ -32,8 +32,10 @@ from PySide6.QtWidgets import (
 
 from vitalis.application.model_diff import diff_models
 from vitalis.application.parsing import parse_quantity
+from vitalis.domain.bridges import ScaleBridge
 from vitalis.domain.entities import EntityType
-from vitalis.domain.model import ModelDefinition
+from vitalis.domain.evidence import EvidenceRecord
+from vitalis.domain.model import MechanismBinding, ModelDefinition
 from vitalis.domain.representation import Representation
 from vitalis.domain.validation import Severity
 from vitalis.simulation.compiler import validate_model
@@ -41,6 +43,7 @@ from vitalis.ui.dialogs import (
     BridgeDialog,
     EntityDialog,
     EvidenceDialog,
+    JsonDialog,
     ReactionDialog,
     RelationshipDialog,
     TextDialog,
@@ -109,14 +112,24 @@ class ConstructWorkspace(QWidget):
         self.tabs.addTab(
             self._with_buttons(
                 self.bindings,
-                [("Add mechanism…", self.add_binding), ("Remove", self.remove_binding)],
+                [
+                    ("Add mechanism…", self.add_binding),
+                    ("Provenance…", self.edit_binding_provenance),
+                    ("Remove", self.remove_binding),
+                ],
+                "Provenance records where each parameter comes from, whether each cited "
+                "source supports its claim, and how non-human evidence was transferred.",
             ),
             "Mechanisms",
         )
         self.tabs.addTab(
             self._with_buttons(
                 self.bridges,
-                [("Add bridge…", self.add_bridge), ("Remove", self.remove_bridge)],
+                [
+                    ("Add bridge…", self.add_bridge),
+                    ("Provenance…", self.edit_bridge_provenance),
+                    ("Remove", self.remove_bridge),
+                ],
                 "A scale bridge lets a cell's molecular state set a cellular mechanism "
                 "parameter. Every bridge states its mapping and assumptions.",
             ),
@@ -139,7 +152,10 @@ class ConstructWorkspace(QWidget):
         self.tabs.addTab(
             self._with_buttons(
                 self.evidence,
-                [("Cite evidence…", self.cite_evidence)],
+                [
+                    ("Cite evidence…", self.cite_evidence),
+                    ("Context and verification…", self.edit_evidence_context),
+                ],
                 "Evidence records support or contradict entities, mechanisms and bridges. "
                 "Changes become part of the next saved version and its diff.",
             ),
@@ -175,6 +191,8 @@ class ConstructWorkspace(QWidget):
         self.initial.itemChanged.connect(self._initial_edited)
         self.entities.itemSelectionChanged.connect(self._inspect_entity)
         self.bindings.itemSelectionChanged.connect(self._inspect_binding)
+        self.bridges.itemSelectionChanged.connect(self._inspect_bridge)
+        self.evidence.itemSelectionChanged.connect(self._inspect_evidence)
         self.issues.itemClicked.connect(self._issue_clicked)
         state.project_changed.connect(self.refresh_models)
         state.models_changed.connect(self.refresh_models)
@@ -335,6 +353,71 @@ class ConstructWorkspace(QWidget):
                 self.draft.cite_evidence(target, record, status)
             except Exception as exc:
                 QMessageBox.warning(self, "Could not cite evidence", str(exc))
+            self._changed()
+
+    # -- provenance (Sprint A1) -----------------------------------------------------------
+    _PROVENANCE_NOTE = (
+        "parameter_sources: {parameter: {evidence_ids: [...]} or {assumption: text}}. "
+        "evidence_assessments: {evidence id: {claim, supports: yes|partially|no, notes}}. "
+        "species_transfers: {evidence id: {assumption, uncertainty, model_treatment}}."
+    )
+    _PROVENANCE_FIELDS = ("parameter_sources", "evidence_assessments", "species_transfers")
+
+    def _provenance_value(self, component: MechanismBinding | ScaleBridge) -> dict[str, Any]:
+        data = component.model_dump(mode="json")
+        return {f: data.get(f, {}) for f in self._PROVENANCE_FIELDS}
+
+    def edit_binding_provenance(self) -> None:
+        binding = selected_payload(self.bindings)
+        if self.draft is None or binding is None:
+            return
+        base = binding.model_dump(mode="json")
+        dlg = JsonDialog(
+            f"Provenance of {binding.ref}",
+            self._PROVENANCE_NOTE,
+            self._provenance_value(binding),
+            lambda d: MechanismBinding.model_validate({**base, **d}),
+            self,
+        )
+        if dlg.exec():
+            self.draft.bindings[binding.id] = dlg.result_value
+            self._changed()
+
+    def edit_bridge_provenance(self) -> None:
+        bridge = selected_payload(self.bridges)
+        if self.draft is None or bridge is None:
+            return
+        base = bridge.model_dump(mode="json")
+        dlg = JsonDialog(
+            f"Provenance of {bridge.label}",
+            self._PROVENANCE_NOTE,
+            self._provenance_value(bridge),
+            lambda d: ScaleBridge.model_validate({**base, **d}),
+            self,
+        )
+        if dlg.exec():
+            self.draft.bridges[bridge.id] = dlg.result_value
+            self._changed()
+
+    def edit_evidence_context(self) -> None:
+        record = selected_payload(self.evidence)
+        if self.draft is None or record is None:
+            return
+        base = record.model_dump(mode="json")
+        fields = ("publication_kind", "context", "verification")
+        dlg = JsonDialog(
+            f"Context and verification of {record.title or record.id}",
+            "context: {species, anatomical_site, disease_context, experimental_system, "
+            "cell_or_tissue_type, measurement_method, sample_size, biological_replicates, "
+            "time_point, effect_direction, effect_size, uncertainty}. verification: "
+            "{database: pubmed|europe_pmc, verified_by, verified_at, doi, pmid, pmcid}: "
+            "record it only after checking the record in that database.",
+            {f: base.get(f) for f in fields},
+            lambda d: EvidenceRecord.model_validate({**base, **d}),
+            self,
+        )
+        if dlg.exec():
+            self.draft.graph.replace_evidence(dlg.result_value)
             self._changed()
 
     def remove_bridge(self) -> None:
@@ -559,6 +642,16 @@ class ConstructWorkspace(QWidget):
         binding = selected_payload(self.bindings)
         if binding is not None and self.draft is not None:
             self.state.inspect("binding", model=self.draft, binding=binding)
+
+    def _inspect_bridge(self) -> None:
+        bridge = selected_payload(self.bridges)
+        if bridge is not None and self.draft is not None:
+            self.state.inspect("bridge", model=self.draft, bridge=bridge)
+
+    def _inspect_evidence(self) -> None:
+        record = selected_payload(self.evidence)
+        if record is not None and self.draft is not None:
+            self.state.inspect("evidence", model=self.draft, record=record)
 
     def _issue_clicked(self, item: QListWidgetItem) -> None:
         subject = item.data(Qt.ItemDataRole.UserRole)

@@ -182,6 +182,13 @@ class LivingSystemsGraph:
         except KeyError:
             raise GraphError(f"evidence {evidence_id} does not exist") from None
 
+    def replace_evidence(self, record: EvidenceRecord) -> EvidenceRecord:
+        """Replace an existing record (same id) with an edited copy."""
+        if record.id not in self._evidence:
+            raise GraphError(f"evidence {record.id} does not exist")
+        self._evidence[record.id] = record
+        return record
+
     def has_evidence(self, evidence_id: UUID) -> bool:
         return evidence_id in self._evidence
 

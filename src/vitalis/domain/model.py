@@ -11,12 +11,18 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from vitalis.domain.evidence import EvidenceRecord, EvidenceStatus
+from vitalis.domain.component_provenance import ComponentProvenance, ReferenceContext
+from vitalis.domain.evidence import (
+    SPECULATIVE_STATUSES,
+    EvidenceRecord,
+    EvidenceStatus,
+)
 from vitalis.domain.identifiers import new_id
 from vitalis.domain.units import Quantity
 
 if TYPE_CHECKING:
     from vitalis.domain.bridges import ScaleBridge
+    from vitalis.domain.review import ComponentKind
     from vitalis.graph.registry import LivingSystemsGraph
 
 
@@ -30,7 +36,7 @@ class PortBinding(BaseModel):
     stoichiometry: int = Field(default=1, ge=1)
 
 
-class MechanismBinding(BaseModel):
+class MechanismBinding(ComponentProvenance):
     """An instance of a mechanism contract applied to specific entities.
 
     ``mechanism_version`` pins the exact contract version; upgrading a mechanism is an
@@ -93,6 +99,9 @@ class ModelDefinition:
         self.assumptions: list[str] = list(assumptions or [])
         #: Lineage: {"version": n, "content_hash": h} of the version this was derived from.
         self.derived_from: dict[str, Any] | None = None
+        #: The biological context the model describes (e.g. human scalp); evidence from
+        #: other contexts needs a species-transfer annotation to be reviewed biologically.
+        self.reference_context: ReferenceContext | None = None
 
     # -- construction helpers ---------------------------------------------------------
     def add_binding(self, binding: MechanismBinding) -> MechanismBinding:
@@ -222,6 +231,8 @@ class ModelDefinition:
             from vitalis.domain.bridges import bridge_documents
 
             doc["bridges"] = bridge_documents(self.bridges)
+        if self.reference_context is not None:  # omitted when unset, for the same reason
+            doc["reference_context"] = self.reference_context.model_dump(mode="json")
         return doc
 
     @classmethod
@@ -251,9 +262,60 @@ class ModelDefinition:
         model.initial_conditions = [
             InitialCondition.model_validate(ic) for ic in doc.get("initial_conditions", [])
         ]
+        if doc.get("reference_context") is not None:
+            model.reference_context = ReferenceContext.model_validate(doc["reference_context"])
         return model
 
     def content_hash(self) -> str:
         from vitalis.graph.serialization import content_hash
 
         return content_hash(self.to_document())
+
+    # -- reviewable components (spec: alopecia extension v1.1, §3) ----------------------
+    def components(self) -> list[tuple[ComponentKind, UUID, str]]:
+        """Every reviewable component: (kind, id, human-readable reference)."""
+        from vitalis.domain.review import ComponentKind
+
+        out = [(ComponentKind.BINDING, b.id, b.ref) for b in self.bindings.values()]
+        out += [(ComponentKind.BRIDGE, b.id, b.label) for b in self.bridges.values()]
+        return sorted(out, key=lambda c: (c[0].value, c[2], str(c[1])))
+
+    def component(self, kind: ComponentKind, component_id: UUID) -> MechanismBinding | ScaleBridge:
+        from vitalis.domain.review import ComponentKind
+
+        table: dict[UUID, Any] = self.bindings if kind is ComponentKind.BINDING else self.bridges
+        if component_id not in table:
+            raise KeyError(f"model has no {kind.value} {component_id}")
+        return table[component_id]  # type: ignore[no-any-return]
+
+    def component_evidence(self, kind: ComponentKind, component_id: UUID) -> list[EvidenceRecord]:
+        """Evidence a component cites or names in its provenance, sorted by id."""
+        c = self.component(kind, component_id)
+        ids = set(c.evidence_ids) | c.provenance_evidence_ids()
+        return [
+            self.graph.get_evidence(i) for i in sorted(ids, key=str) if self.graph.has_evidence(i)
+        ]
+
+    def component_hash(self, kind: ComponentKind, component_id: UUID) -> str:
+        """Content hash of a component *and the evidence it relies on*: a review pins
+        this, so editing the component or any evidence it cites voids the review."""
+        from vitalis.graph.serialization import content_hash
+
+        c = self.component(kind, component_id)
+        return content_hash(
+            {
+                "kind": kind.value,
+                "component": c.model_dump(mode="json"),
+                "evidence": [
+                    e.model_dump(mode="json") for e in self.component_evidence(kind, component_id)
+                ],
+            }
+        )
+
+    def component_speculative(self, kind: ComponentKind, component_id: UUID) -> bool:
+        """Whether a component rests on speculative or artificial evidence or status."""
+        c = self.component(kind, component_id)
+        status = c.evidence_status if hasattr(c, "evidence_status") else c.validation_status
+        if status in SPECULATIVE_STATUSES:
+            return True
+        return any(e.speculative for e in self.component_evidence(kind, component_id))

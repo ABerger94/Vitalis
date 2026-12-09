@@ -284,3 +284,45 @@ def test_discover_sweep_tab_creates_and_maps_a_sweep(window, app, monkeypatch) -
     assert set(d.curves) == {"control", condition}
     assert targets and targets[-1].payload["condition"] == condition
     assert d.select_sweep_point(5, 5) is None
+
+
+def test_review_state_is_visible_in_inspector_and_discover(app) -> None:  # type: ignore[no-untyped-def]
+    """Sprint A1: review levels, provenance and evidence context reach the user."""
+    from vitalis.application.reviews import status_of
+    from vitalis.biology.molecular.examples import build_enzyme_kinetics_model
+    from vitalis.domain.evidence import EvidenceStatus
+    from vitalis.domain.model import MechanismBinding
+    from vitalis.domain.review import ReviewLevel, RunReview
+    from vitalis.ui.dialogs import JsonDialog
+    from vitalis.ui.inspector import binding_html, evidence_html, run_review_text
+    from vitalis.ui.workspaces.discover import review_banner
+
+    model = build_enzyme_kinetics_model()
+    b = model.find_binding("catalysis")
+    b.evidence_status = EvidenceStatus.EXPERIMENTAL
+    status = status_of(model, [])
+    review = next(c for c in status.components if c.component_id == b.id)
+    html = binding_html(model, b, None, review)
+    assert "unreviewed" in html and "speculative" in html and "parameter sources" in html
+    (scheme,) = model.graph.evidence
+    ev = evidence_html(model, scheme)
+    assert "not recorded" in ev and "binding" in ev  # no context yet; cited by bindings
+
+    run_review = RunReview.from_status(status)
+    banner = review_banner([type("R", (), {"review": run_review})()])  # type: ignore[list-item]
+    assert (
+        banner.count("Unreviewed") == 1 and "speculative components: binding 'catalysis'" in banner
+    )
+    assert run_review.level is ReviewLevel.UNREVIEWED
+    assert "not recorded" in run_review_text(type("R", (), {"review": None})())  # type: ignore[arg-type]
+
+    base = b.model_dump(mode="json")
+    dlg = JsonDialog(
+        "p", "", {"parameter_sources": {}}, lambda d: MechanismBinding.model_validate({**base, **d})
+    )
+    dlg.editor.setPlainText('{"parameter_sources": {"k": {}}}')
+    dlg._try_accept()
+    assert "exactly one" in dlg.error.text()  # invalid provenance is shown, not accepted
+    dlg.editor.setPlainText('{"parameter_sources": {"k": {"assumption": "illustrative"}}}')
+    dlg._try_accept()
+    assert dlg.result_value.parameter_sources["k"].assumption == "illustrative"

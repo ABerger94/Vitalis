@@ -20,6 +20,7 @@ from uuid import UUID
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from vitalis.domain.component_provenance import ComponentProvenance
 from vitalis.domain.evidence import EvidenceStatus
 from vitalis.domain.hill import hill_fraction
 from vitalis.domain.identifiers import new_id
@@ -83,7 +84,7 @@ class BridgeMapping(BaseModel):
         return f"y = {p['baseline']} + {p['amplitude']} * {core}, K={p['K']}, n={p['n'].value:g}"
 
 
-class ScaleBridge(BaseModel):
+class ScaleBridge(ComponentProvenance):
     """A declared, testable link from a state variable to a mechanism parameter."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")

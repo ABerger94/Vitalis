@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -15,6 +17,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QPlainTextEdit,
     QWidget,
 )
 
@@ -441,3 +444,32 @@ class EvidenceDialog(_FormDialog):
             )
         status = self.status.currentData()
         return self.target.currentData(), record, EvidenceStatus(status) if status else None
+
+
+class JsonDialog(_FormDialog):
+    """Edit structured fields as JSON; ``parse`` validates and builds the result, so a
+    malformed edit is shown as an error instead of being accepted."""
+
+    def __init__(
+        self,
+        title: str,
+        note: str,
+        value: dict[str, Any],
+        parse: Callable[[dict[str, Any]], Any],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(title, parent)
+        self.parse = parse
+        label = QLabel(note)
+        label.setWordWrap(True)
+        self.form.addRow(label)
+        self.editor = QPlainTextEdit(json.dumps(value, indent=2))
+        self.editor.setMinimumSize(560, 320)
+        self.form.addRow(self.editor)
+        self.finish_layout()
+
+    def build(self) -> Any:
+        data = json.loads(self.editor.toPlainText() or "{}")
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+        return self.parse(data)
