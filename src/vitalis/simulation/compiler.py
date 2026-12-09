@@ -58,6 +58,13 @@ class CompiledModel:
     conservation_laws: np.ndarray  # (n_laws, n_variables)
     mechanism_versions: tuple[MechanismVersion, ...]
     overrides: dict[str, Any] = field(default_factory=dict)
+    kernel: Any = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        from vitalis.simulation.kernels import FluxKernel
+
+        if self.kernel is None:
+            self.kernel = FluxKernel(self.mechanisms, self.stoichiometry)
 
     def index(self, ref: str | UUID) -> int:
         ref = str(ref)
@@ -67,10 +74,17 @@ class CompiledModel:
         raise KeyError(f"no state variable matches '{ref}'")
 
     def fluxes(self, y: np.ndarray) -> np.ndarray:
+        return np.asarray(self.kernel.fluxes(y), dtype=float)
+
+    def reference_fluxes(self, y: np.ndarray) -> np.ndarray:
+        """Per-mechanism evaluation (the definition the kernel must match exactly)."""
         return np.array([m.flux(y) for m in self.mechanisms], dtype=float)
 
+    def propensities(self, y: np.ndarray) -> np.ndarray:
+        return np.asarray(self.kernel.propensities(y), dtype=float)
+
     def rhs(self, _t: float, y: np.ndarray) -> np.ndarray:
-        return np.asarray(self.stoichiometry @ self.fluxes(y), dtype=float)
+        return np.asarray(self.kernel.rhs(y), dtype=float)
 
 
 def _key(entity_id: UUID, variable: str) -> str:

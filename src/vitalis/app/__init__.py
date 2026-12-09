@@ -1,1 +1,1 @@
-"""Application entry points (CLI now, Qt desktop shell from Sprint 2)."""
+"""Application entry points: the ``vitalis`` CLI (``vitalis gui`` opens the desktop shell)."""

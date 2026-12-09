@@ -88,6 +88,8 @@ class ModelDefinition:
         self.bindings: dict[UUID, MechanismBinding] = {}
         self.initial_conditions: list[InitialCondition] = []
         self.assumptions: list[str] = list(assumptions or [])
+        #: Lineage: {"version": n, "content_hash": h} of the version this was derived from.
+        self.derived_from: dict[str, Any] | None = None
 
     # -- construction helpers ---------------------------------------------------------
     def add_binding(self, binding: MechanismBinding) -> MechanismBinding:
@@ -108,6 +110,19 @@ class ModelDefinition:
             InitialCondition(entity_id=entity_id, variable=variable, value=value)
         )
 
+    def next_version(self) -> ModelDefinition:
+        """A deep, editable copy with ``version + 1`` and recorded lineage.
+
+        Saved versions are immutable; every edit to a saved model goes through here.
+        """
+        doc = self.to_document()
+        doc["version"] = self.version + 1
+        doc["derived_from"] = {"version": self.version, "content_hash": self.content_hash()}
+        return ModelDefinition.from_document(doc)
+
+    def copy(self) -> ModelDefinition:
+        return ModelDefinition.from_document(self.to_document())
+
     def find_binding(self, ref: str) -> MechanismBinding:
         matches = [b for b in self.bindings.values() if ref in (b.label, str(b.id))]
         if len(matches) != 1:
@@ -118,7 +133,7 @@ class ModelDefinition:
     def to_document(self) -> dict[str, Any]:
         from vitalis.graph.serialization import graph_to_dict
 
-        return {
+        doc: dict[str, Any] = {
             "format": "vitalis-model",
             "schema_version": 1,
             "id": str(self.id),
@@ -138,6 +153,9 @@ class ModelDefinition:
                 )
             ],
         }
+        if self.derived_from is not None:  # omitted when absent: keeps v1 hashes stable
+            doc["derived_from"] = dict(self.derived_from)
+        return doc
 
     @classmethod
     def from_document(cls, doc: dict[str, Any]) -> ModelDefinition:
@@ -157,6 +175,7 @@ class ModelDefinition:
         )
         for b in doc.get("bindings", []):
             model.add_binding(MechanismBinding.model_validate(b))
+        model.derived_from = doc.get("derived_from")
         model.initial_conditions = [
             InitialCondition.model_validate(ic) for ic in doc.get("initial_conditions", [])
         ]

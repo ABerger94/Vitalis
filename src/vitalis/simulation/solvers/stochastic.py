@@ -12,7 +12,12 @@ import numpy as np
 from vitalis.domain.representation import Representation
 from vitalis.domain.validation import ValidationReport
 from vitalis.simulation.compiler import CompiledModel
-from vitalis.simulation.solvers.base import SolverConfiguration, SolverError, SolverKind
+from vitalis.simulation.solvers.base import (
+    InterruptHook,
+    SolverConfiguration,
+    SolverError,
+    SolverKind,
+)
 
 
 class GillespieSolver:
@@ -38,9 +43,8 @@ class GillespieSolver:
     def step(self, y: np.ndarray, t: float, t_next: float, rng: np.random.Generator) -> np.ndarray:
         assert self._model is not None and self._config is not None
         y = y.copy()
-        mechanisms = self._model.mechanisms
         while True:
-            a = np.array([m.propensity(y) for m in mechanisms], dtype=float)
+            a = self._model.propensities(y)
             a0 = float(a.sum())
             if a0 <= 0.0:
                 return y
@@ -53,6 +57,25 @@ class GillespieSolver:
             self._events += 1
             if self._events > self._config.max_events:
                 raise SolverError(f"exceeded max_events={self._config.max_events}")
+
+    def advance(
+        self,
+        y: np.ndarray,
+        t: float,
+        times: np.ndarray,
+        rng: np.random.Generator,
+        interrupt: InterruptHook | None = None,
+    ) -> np.ndarray:
+        # Exact at every boundary (memoryless waiting times), so stepping observation
+        # by observation is the same process as one uninterrupted trajectory.
+        out = np.empty((len(times), y.size), dtype=float)
+        for i, t_next in enumerate(times):
+            if interrupt is not None:
+                interrupt(t)
+            y = self.step(y, t, float(t_next), rng)
+            t = float(t_next)
+            out[i] = y
+        return out
 
     def statistics(self) -> dict[str, int | float]:
         return {"events": self._events}

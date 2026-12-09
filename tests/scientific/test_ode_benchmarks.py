@@ -117,3 +117,22 @@ def test_ode_runs_are_bitwise_deterministic(enzyme_model, registry) -> None:  # 
         _run(enzyme_model, registry, 10, 1).data_hash()
         == _run(enzyme_model, registry, 10, 1).data_hash()
     )
+
+
+@pytest.mark.scientific
+@pytest.mark.parametrize("method", ["LSODA", "BDF", "DOP853"])
+def test_dense_observation_grid_keeps_solver_accuracy(reaction_model, registry, method) -> None:  # type: ignore[no-untyped-def]
+    """Regression guard: observing every 1 ms must not degrade accuracy.
+
+    Restarting multistep integrators at each observation once cost ~1e-5 relative
+    error at rtol=1e-8; observations are now read from dense output within segments.
+    """
+    model = reaction_model({"A": Q(10, "uM")}, [("decay", [("A", 1)], [], Q(0.5, "1/s"))])
+    compiled = compile_model(model, registry, Representation.CONCENTRATION)
+    cfg = SolverConfiguration(
+        kind=SolverKind.ODE, t_end=4, observation_interval=0.001, method=method
+    )
+    result = Simulation(compiled, cfg, seed=0).run()
+    exact = 10 * np.exp(-0.5 * result.times)
+    assert np.max(np.abs(result.series("A") / exact - 1)) < 5e-7
+    assert result.metadata["solver_statistics"]["integrator_restarts"] <= 4

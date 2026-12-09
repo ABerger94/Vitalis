@@ -7,7 +7,12 @@ from pydantic import ValidationError
 from vitalis.domain.identifiers import new_id
 from vitalis.domain.representation import Representation
 from vitalis.simulation.compiler import compile_model
-from vitalis.simulation.engine import CancellationToken, Simulation, validate_final_state
+from vitalis.simulation.engine import (
+    SEGMENT_OBSERVATIONS,
+    CancellationToken,
+    Simulation,
+    validate_final_state,
+)
 from vitalis.simulation.lifecycle import InvalidTransitionError, Lifecycle, SimulationStatus
 from vitalis.simulation.solvers import SolverConfiguration, SolverKind
 from vitalis.simulation.state import SimulationState
@@ -60,19 +65,24 @@ def test_solver_rejects_wrong_representation(enzyme_model, registry) -> None:  #
 
 def test_cancellation_and_progress(enzyme_model, registry) -> None:  # type: ignore[no-untyped-def]
     compiled = compile_model(enzyme_model, registry, Representation.CONCENTRATION)
-    cfg = SolverConfiguration(kind=SolverKind.ODE, t_end=10, observation_interval=1)
+    # 3000 observations = 3 integration segments of SEGMENT_OBSERVATIONS each
+    cfg = SolverConfiguration(kind=SolverKind.ODE, t_end=30, observation_interval=0.01)
     token = CancellationToken()
     seen: list[float] = []
 
     def progress(fraction: float) -> None:
         seen.append(fraction)
-        if fraction >= 0.3:
+        if fraction >= 0.5:
             token.cancel()
 
     result = Simulation(compiled, cfg, seed=1).run(cancel=token, progress=progress)
     assert result.status is S.CANCELLED
-    assert len(result.times) == 4  # t = 0, 1, 2, 3 observed before cancellation
-    assert seen == pytest.approx([0.1, 0.2, 0.3])
+    # the interrupted segment is discarded: observations end at a segment boundary
+    assert len(result.times) == 1 + SEGMENT_OBSERVATIONS * ((len(result.times) - 1) // 1000)
+    assert result.times[-1] == pytest.approx(10.0)
+    assert seen == sorted(seen) and 0 < seen[-1] < 1
+    full = Simulation(compiled, cfg, seed=1).run()
+    assert np.array_equal(full.values[: len(result.times)], result.values)
 
 
 def test_unseeded_runs_record_their_seed(enzyme_model, registry) -> None:  # type: ignore[no-untyped-def]
@@ -86,14 +96,13 @@ def test_final_state_validation_detects_violations(enzyme_model, registry) -> No
     compiled = compile_model(enzyme_model, registry, Representation.CONCENTRATION)
     y0 = compiled.y0
     good = np.vstack([y0, y0])
-    assert validate_final_state(compiled, y0, good).is_valid
+    assert validate_final_state(compiled, good).is_valid
     leaked = np.vstack([y0, y0 * 0.5])
-    assert "result.conservation_violated" in validate_final_state(compiled, y0, leaked).codes()
+    assert "result.conservation_violated" in validate_final_state(compiled, leaked).codes()
     negative = np.vstack([y0, y0 - 1.0])
-    assert "result.negative_state" in validate_final_state(compiled, y0, negative).codes()
+    assert "result.negative_state" in validate_final_state(compiled, negative).codes()
     assert (
-        "result.non_finite"
-        in validate_final_state(compiled, y0, np.vstack([y0, y0 * np.nan])).codes()
+        "result.non_finite" in validate_final_state(compiled, np.vstack([y0, y0 * np.nan])).codes()
     )
 
 

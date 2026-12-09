@@ -1,4 +1,4 @@
-"""VITALIS command-line interface (headless workflows; the Qt shell arrives in Sprint 2)."""
+"""VITALIS command-line interface (headless workflows; ``vitalis gui`` opens the desktop shell)."""
 
 from __future__ import annotations
 
@@ -153,6 +153,114 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0 if report.is_valid else 1
 
 
+def _resolve(rows: list[dict[str, object]], ref: str, kind: str) -> str:
+    """Resolve ``ref`` as an id prefix, an exact name, or a unique name fragment."""
+    ids = sorted({str(r["id"]) for r in rows if str(r["id"]).startswith(ref)})
+    if not ids:
+        ids = sorted({str(r["id"]) for r in rows if r["name"] == ref})
+    if not ids:
+        ids = sorted({str(r["id"]) for r in rows if ref.lower() in str(r["name"]).lower()})
+    if len(ids) != 1:
+        raise SystemExit(f"{kind} {ref!r} matches {len(ids)} {kind}s")
+    return ids[0]
+
+
+def _find_experiment(project, ref: str) -> str:  # type: ignore[no-untyped-def]
+    return _resolve(project.list_experiments(), ref, "experiment")
+
+
+def _find_model(project, ref: str) -> str:  # type: ignore[no-untyped-def]
+    return _resolve(project.list_models(), ref, "model")
+
+
+def cmd_experiments(args: argparse.Namespace) -> int:
+    from vitalis.application.projects import Project
+
+    with Project.open(args.project) as project:
+        for e in project.list_experiments():
+            missing = len(project.missing_runs(e["id"]))
+            print(f"{e['id']}  {e['name']:<32} missing runs: {missing}")
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """Execute the experiment's missing runs (resuming from checkpoints when sequential)."""
+    from vitalis.application.projects import Project
+
+    with Project.open(args.project) as project:
+        exp = _find_experiment(project, args.experiment)
+        if args.workers > 1:
+            outcomes = project.run_experiment(exp, workers=args.workers, only_missing=True)
+        else:
+
+            def show(event: dict[str, object]) -> None:
+                if event["kind"] == "run_started":
+                    resumed = event.get("resumed_from_s")
+                    note = f" (resuming at t={resumed:g} s)" if resumed is not None else ""
+                    index = int(str(event["index"])) + 1
+                    print(
+                        f"[{index}/{event['total']}] "
+                        f"{event['condition']} #{event['replicate']}{note}"
+                    )
+
+            outcomes = project.execute_runs(
+                exp, checkpoint_every=args.checkpoint_every, on_event=show
+            )
+        failed = [o for o in outcomes if o.record.status != "completed"]
+        print(
+            f"recorded {len(outcomes)} runs ({len(failed)} failed); "
+            f"{len(project.missing_runs(exp))} still missing"
+        )
+    return 1 if failed else 0
+
+
+def cmd_versions(args: argparse.Namespace) -> int:
+    from vitalis.application.projects import Project
+
+    with Project.open(args.project) as project:
+        model_id = _find_model(project, args.model)
+        for v in project.list_model_versions(model_id):
+            m = project.load_model(model_id, v)
+            origin = f" derived from v{m.derived_from['version']}" if m.derived_from else ""
+            print(f"v{v}  {m.content_hash()[:12]}  {m.name}{origin}")
+    return 0
+
+
+def cmd_diff(args: argparse.Namespace) -> int:
+    from vitalis.application.projects import Project
+
+    with Project.open(args.project) as project:
+        model_id = _find_model(project, args.model)
+        versions = project.list_model_versions(model_id)
+        new = args.new if args.new is not None else versions[-1]
+        old = args.old if args.old is not None else new - 1
+        print(project.diff_model_versions(model_id, old, new))
+    return 0
+
+
+def cmd_sensitivity(args: argparse.Namespace) -> int:
+    from vitalis.application.projects import Project
+    from vitalis.discovery.sensitivity import sensitivity_for_experiment
+
+    with Project.open(args.project) as project:
+        exp = _find_experiment(project, args.experiment)
+    report = sensitivity_for_experiment(
+        str(args.project), exp, args.observable, relative_step=args.step
+    )
+    for observable in report.observables:
+        print(f"\n{observable}  (normalized sensitivity d ln Y / d ln p)")
+        for e in report.ranked(observable):
+            bar = "#" * min(40, round(abs(e.normalized) * 20)) if np.isfinite(e.normalized) else ""
+            print(f"  {e.parameter:<28} {e.normalized:+9.4f}  {bar}")
+    return 0
+
+
+def cmd_gui(args: argparse.Namespace) -> int:
+    from vitalis.ui.app import run_gui
+
+    return run_gui(args.project)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="vitalis", description=__doc__)
     p.add_argument("--version", action="version", version=f"vitalis {__version__}")
@@ -187,6 +295,54 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["continuous_concentration", "discrete_count"],
     )
     v.set_defaults(func=cmd_validate)
+
+    ex = sub.add_parser("experiments", help="list experiments and their missing runs")
+    ex.add_argument("project", type=Path)
+    ex.set_defaults(func=cmd_experiments)
+
+    ru = sub.add_parser(
+        "run", help="execute an experiment's missing runs (resumes from checkpoints)"
+    )
+    ru.add_argument("project", type=Path)
+    ru.add_argument("experiment", help="experiment id, id prefix or name")
+    ru.add_argument("--workers", type=int, default=1, help="parallel worker processes")
+    ru.add_argument(
+        "--checkpoint-every",
+        type=int,
+        default=50,
+        metavar="N",
+        help="checkpoint every N observations (sequential mode)",
+    )
+    ru.set_defaults(func=cmd_run)
+
+    mv = sub.add_parser("versions", help="list the saved versions of a model")
+    mv.add_argument("project", type=Path)
+    mv.add_argument("model", help="model id, id prefix or name")
+    mv.set_defaults(func=cmd_versions)
+
+    df = sub.add_parser("diff", help="show what changed between two model versions")
+    df.add_argument("project", type=Path)
+    df.add_argument("model", help="model id, id prefix or name")
+    df.add_argument("old", type=int, nargs="?", help="default: the version before NEW")
+    df.add_argument("new", type=int, nargs="?", help="default: the latest version")
+    df.set_defaults(func=cmd_diff)
+
+    se = sub.add_parser("sensitivity", help="local parameter sensitivity around the control")
+    se.add_argument("project", type=Path)
+    se.add_argument("experiment", help="experiment id, id prefix or name")
+    se.add_argument(
+        "-o",
+        "--observable",
+        action="append",
+        required=True,
+        help="e.g. final:P, max:ES, auc:S, time_to(0.5):P (repeatable)",
+    )
+    se.add_argument("--step", type=float, default=1e-3, help="relative perturbation")
+    se.set_defaults(func=cmd_sensitivity)
+
+    g = sub.add_parser("gui", help="open the desktop application")
+    g.add_argument("project", type=Path, nargs="?")
+    g.set_defaults(func=cmd_gui)
     return p
 
 

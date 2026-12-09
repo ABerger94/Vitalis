@@ -16,7 +16,9 @@ version or experiment id is refused.
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -27,9 +29,11 @@ from vitalis.application.experiments import (
     ReproductionReport,
     RunOutcome,
     RunRecord,
+    execute_run,
     reproduce_run,
     run_experiment,
 )
+from vitalis.application.model_diff import ModelDiff, diff_models
 from vitalis.data.atomic import atomic_write_text
 from vitalis.data.database import ProjectDatabase
 from vitalis.data.results_store import read_result, write_result
@@ -37,6 +41,8 @@ from vitalis.domain.identifiers import new_id, utc_now
 from vitalis.domain.mechanisms.registry import MechanismRegistry, default_registry
 from vitalis.domain.model import ModelDefinition
 from vitalis.graph.serialization import canonical_json
+from vitalis.simulation.checkpoints import Checkpoint
+from vitalis.simulation.engine import RunControl
 from vitalis.simulation.results import SimulationResult
 
 PROJECT_FORMAT = "vitalis-project"
@@ -221,43 +227,182 @@ class Project:
     def list_experiments(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self.db.query("SELECT * FROM experiments ORDER BY created_at")]
 
-    def run_experiment(self, experiment_id: UUID | str) -> list[RunOutcome]:
+    def record_outcome(self, definition: ExperimentDefinition, outcome: RunOutcome) -> RunOutcome:
+        """Persist one run: Parquet first (atomic), then the run record in a transaction."""
+        rel = Path("experiments") / str(definition.id) / "results" / f"{outcome.record.id}.parquet"
+        write_result(self.root / rel, outcome.result)
+        r = outcome.record.model_copy(update={"result_path": rel.as_posix()})
+        with self.db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO runs(id, experiment_id, condition, replicate, seed, status, "
+                "result_hash, result_path, record_json, started_at, finished_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    str(r.id),
+                    str(r.experiment_id),
+                    r.condition,
+                    r.replicate,
+                    str(r.seed),
+                    r.status,
+                    r.result_hash,
+                    r.result_path,
+                    r.model_dump_json(),
+                    r.started_at.isoformat(),
+                    r.finished_at.isoformat(),
+                ),
+            )
+            self.db.audit(
+                conn, "run.recorded", str(r.id), f"{r.condition}#{r.replicate} {r.status}"
+            )
+        return RunOutcome(record=r, result=outcome.result)
+
+    def run_experiment(
+        self,
+        experiment_id: UUID | str,
+        *,
+        workers: int = 1,
+        only_missing: bool = False,
+    ) -> list[RunOutcome]:
+        """Run every planned run (again), or only the missing ones.
+
+        Each run is recorded as soon as it finishes.
+        """
+        definition = self.load_experiment(experiment_id)
+        plan = self.missing_runs(definition.id) if only_missing else None
+        model = self.load_model(definition.model_id, definition.model_version)
+        stored: list[RunOutcome] = []
+        run_experiment(
+            definition,
+            model,
+            self.registry,
+            workers=workers,
+            on_outcome=lambda o: stored.append(self.record_outcome(definition, o)),
+            plan=plan,
+        )
+        return stored
+
+    # -- checkpoints and resumable execution ---------------------------------------------
+    def checkpoint_path(self, experiment_id: UUID | str, condition: str, replicate: int) -> Path:
+        slug = "".join(ch if ch.isalnum() else "_" for ch in condition)[:40]
+        digest = hashlib.sha1(condition.encode()).hexdigest()[:8]
+        return (
+            self._experiment_dir(experiment_id)
+            / "checkpoints"
+            / f"{slug}-{digest}-r{replicate}.json"
+        )
+
+    def missing_runs(self, experiment_id: UUID | str) -> list[tuple[str, int, int]]:
+        """Planned runs without a recorded (completed or failed) run."""
+        definition = self.load_experiment(experiment_id)
+        done = {(r.condition, r.replicate) for r in self.list_runs(definition.id)}
+        return [p for p in definition.planned_runs() if (p[0], p[1]) not in done]
+
+    def execute_runs(
+        self,
+        experiment_id: UUID | str,
+        plan: list[tuple[str, int, int]] | None = None,
+        *,
+        control: RunControl | None = None,
+        checkpoint_every: int | None = 50,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> list[RunOutcome]:
+        """Execute runs sequentially with progress events, checkpoints and resumption.
+
+        ``plan`` defaults to :meth:`missing_runs`. A run with an existing checkpoint
+        continues from it. Cancelling stops the current run, keeps its checkpoint and
+        records nothing for it, so a later call resumes where it stopped.
+        """
         definition = self.load_experiment(experiment_id)
         model = self.load_model(definition.model_id, definition.model_version)
-        outcomes = run_experiment(definition, model, self.registry)
+        plan = self.missing_runs(experiment_id) if plan is None else plan
+        emit = on_event or (lambda _e: None)
+        config_hash = definition.config_hash()
         stored: list[RunOutcome] = []
-        for o in outcomes:
-            rel = Path("experiments") / str(definition.id) / "results" / f"{o.record.id}.parquet"
-            write_result(self.root / rel, o.result)
-            stored.append(
-                RunOutcome(
-                    record=o.record.model_copy(update={"result_path": rel.as_posix()}),
-                    result=o.result,
-                )
+        for i, (condition, replicate, seed) in enumerate(plan):
+            if control is not None and control.cancelled:
+                break
+            ckpt_path = self.checkpoint_path(definition.id, condition, replicate)
+            resume = None
+            if ckpt_path.exists():
+                candidate = Checkpoint.load(ckpt_path)
+                if (
+                    candidate.context.get("config_hash") == config_hash
+                    and candidate.context.get("seed") == seed
+                ):
+                    resume = candidate
+                else:
+                    ckpt_path.unlink()
+            context = {
+                "config_hash": config_hash,
+                "condition": condition,
+                "replicate": replicate,
+                "seed": seed,
+            }
+            emit(
+                {
+                    "kind": "run_started",
+                    "index": i,
+                    "total": len(plan),
+                    "condition": condition,
+                    "replicate": replicate,
+                    "resumed_from_s": None if resume is None else resume.state.simulation_time,
+                }
             )
-        with self.db.transaction() as conn:
-            for o in stored:
-                r = o.record
-                conn.execute(
-                    "INSERT INTO runs(id, experiment_id, condition, replicate, seed, status, "
-                    "result_hash, result_path, record_json, started_at, finished_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        str(r.id),
-                        str(r.experiment_id),
-                        r.condition,
-                        r.replicate,
-                        str(r.seed),
-                        r.status,
-                        r.result_hash,
-                        r.result_path,
-                        r.model_dump_json(),
-                        r.started_at.isoformat(),
-                        r.finished_at.isoformat(),
-                    ),
+
+            def save_checkpoint(
+                ck: Checkpoint, path: Path = ckpt_path, ctx: dict[str, Any] = context
+            ) -> None:
+                ck.context = ctx
+                ck.save(path)
+                emit({"kind": "checkpoint", "time_s": ck.state.simulation_time, "path": str(path)})
+
+            def report_progress(fraction: float, i: int = i) -> None:
+                emit(
+                    {
+                        "kind": "progress",
+                        "run_fraction": fraction,
+                        "overall": (i + fraction) / len(plan),
+                    }
                 )
-            self.db.audit(conn, "experiment.run", str(definition.id), f"{len(stored)} runs")
+
+            outcome = execute_run(
+                definition,
+                model,
+                self.registry,
+                condition,
+                replicate,
+                seed,
+                control=control,
+                progress=report_progress,
+                checkpoint_every=checkpoint_every,
+                on_checkpoint=save_checkpoint,
+                resume=resume,
+            )
+            if outcome.record.status == "cancelled":
+                emit({"kind": "run_cancelled", "condition": condition, "replicate": replicate})
+                break
+            stored.append(self.record_outcome(definition, outcome))
+            ckpt_path.unlink(missing_ok=True)
+            emit(
+                {
+                    "kind": "run_finished",
+                    "run_id": str(outcome.record.id),
+                    "status": outcome.record.status,
+                    "condition": condition,
+                    "replicate": replicate,
+                }
+            )
         return stored
+
+    # -- model versions ------------------------------------------------------------------
+    def list_model_versions(self, model_id: UUID | str) -> list[int]:
+        rows = self.db.query(
+            "SELECT version FROM models WHERE id=? ORDER BY version", (str(model_id),)
+        )
+        return [int(r["version"]) for r in rows]
+
+    def diff_model_versions(self, model_id: UUID | str, old: int, new: int) -> ModelDiff:
+        return diff_models(self.load_model(model_id, old), self.load_model(model_id, new))
 
     # -- runs ------------------------------------------------------------------------------
     def list_runs(self, experiment_id: UUID | str | None = None) -> list[RunRecord]:

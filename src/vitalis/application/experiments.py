@@ -8,13 +8,23 @@ condition differences are not confounded by sampling noise.
 
 from __future__ import annotations
 
+import multiprocessing
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from vitalis.domain.identifiers import new_id, utc_now
 from vitalis.domain.mechanisms.registry import MechanismRegistry, MechanismRegistryError
@@ -23,8 +33,10 @@ from vitalis.domain.provenance import SoftwareEnvironment
 from vitalis.domain.representation import Representation
 from vitalis.domain.units import Quantity
 from vitalis.graph.serialization import content_hash
+from vitalis.simulation.checkpoints import Checkpoint
 from vitalis.simulation.compiler import compile_model
-from vitalis.simulation.engine import Simulation
+from vitalis.simulation.engine import CheckpointCallback, ProgressCallback, RunControl, Simulation
+from vitalis.simulation.events import Intervention
 from vitalis.simulation.results import SimulationResult
 from vitalis.simulation.solvers.base import SolverConfiguration
 
@@ -36,6 +48,17 @@ class ExperimentCondition(BaseModel):
     description: str | None = None
     parameter_overrides: dict[str, Quantity] = Field(default_factory=dict)
     initial_overrides: dict[str, Quantity] = Field(default_factory=dict)
+    #: Timed experimenter actions (boluses, wash-outs, knock-downs).
+    interventions: tuple[Intervention, ...] = ()
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_interventions(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # Omitted when empty so that definitions saved before interventions existed
+        # keep exactly the same content hash.
+        data = handler(self)
+        if not self.interventions:
+            data.pop("interventions", None)
+        return data
 
 
 class ExperimentDefinition(BaseModel):
@@ -86,6 +109,11 @@ class ExperimentDefinition(BaseModel):
     def replicate_seeds(self) -> list[int]:
         children = np.random.SeedSequence(self.base_seed).spawn(self.replicates)
         return [int(c.generate_state(1, dtype=np.uint64)[0] >> np.uint64(1)) for c in children]
+
+    def planned_runs(self) -> list[tuple[str, int, int]]:
+        """Every (condition, replicate, seed) this experiment executes, in order."""
+        seeds = self.replicate_seeds()
+        return [(c.name, r, seed) for c in self.conditions for r, seed in enumerate(seeds)]
 
     def config_hash(self) -> str:
         return content_hash(self.model_dump(mode="json"))
@@ -152,6 +180,8 @@ class RunRecord(BaseModel):
     finished_at: datetime
     wall_time_s: float
     result_path: str | None = None
+    events: tuple[str, ...] = ()  # applied interventions / discrete events
+    resumed_from_s: float | None = None  # set when completed from a checkpoint
 
 
 @dataclass(frozen=True)
@@ -185,6 +215,12 @@ def execute_run(
     condition_name: str,
     replicate: int,
     seed: int,
+    *,
+    control: RunControl | None = None,
+    progress: ProgressCallback | None = None,
+    checkpoint_every: int | None = None,
+    on_checkpoint: CheckpointCallback | None = None,
+    resume: Checkpoint | None = None,
 ) -> RunOutcome:
     condition = definition.condition(condition_name)
     compiled = compile_model(
@@ -195,7 +231,16 @@ def execute_run(
         initial_overrides=condition.initial_overrides,
     )
     started = utc_now()
-    result = Simulation(compiled, definition.solver, seed=seed).run()
+    simulation = Simulation(
+        compiled, definition.solver, seed=seed, interventions=condition.interventions
+    )
+    result = simulation.run(
+        control=control,
+        progress=progress,
+        checkpoint_every=checkpoint_every,
+        on_checkpoint=on_checkpoint,
+        resume=resume,
+    )
     finished = utc_now()
     record = RunRecord(
         experiment_id=definition.id,
@@ -220,20 +265,63 @@ def execute_run(
         started_at=started,
         finished_at=finished,
         wall_time_s=float(result.metadata.get("wall_time_s", 0.0)),
+        events=tuple(
+            f"t={e['time_s']:g}s {e['description']}"
+            + (" (clipped to zero)" if e["clipped_to_zero"] else "")
+            for e in result.metadata.get("events", [])
+        ),
+        resumed_from_s=result.metadata.get("resumed_from_s"),
     )
     return RunOutcome(record=record, result=result)
 
 
+def _execute_job(
+    args: tuple[str, dict[str, Any], MechanismRegistry, str, int, int],
+) -> RunOutcome:
+    """Worker-process entry point (top level so it can be pickled)."""
+    definition_json, model_doc, registry, condition, replicate, seed = args
+    definition = ExperimentDefinition.model_validate_json(definition_json)
+    model = ModelDefinition.from_document(model_doc)
+    return execute_run(definition, model, registry, condition, replicate, seed)
+
+
 def run_experiment(
-    definition: ExperimentDefinition, model: ModelDefinition, registry: MechanismRegistry
+    definition: ExperimentDefinition,
+    model: ModelDefinition,
+    registry: MechanismRegistry,
+    *,
+    workers: int = 1,
+    on_outcome: Callable[[RunOutcome], None] | None = None,
+    plan: list[tuple[str, int, int]] | None = None,
 ) -> list[RunOutcome]:
+    """Execute every planned run (or the given subset ``plan``).
+
+    With ``workers > 1`` runs execute in isolated worker processes. Results are
+    identical to sequential execution because every run is fully determined by its
+    recorded seed and configuration.
+    """
     _check_model(definition, model)
-    seeds = definition.replicate_seeds()
-    return [
-        execute_run(definition, model, registry, c.name, r, seed)
-        for c in definition.conditions
-        for r, seed in enumerate(seeds)
+    plan = definition.planned_runs() if plan is None else plan
+    outcomes: list[RunOutcome] = []
+    if not plan:
+        return outcomes
+    if workers <= 1 or len(plan) == 1:
+        for condition, replicate, seed in plan:
+            outcome = execute_run(definition, model, registry, condition, replicate, seed)
+            outcomes.append(outcome)
+            if on_outcome is not None:
+                on_outcome(outcome)
+        return outcomes
+    jobs = [
+        (definition.model_dump_json(), model.to_document(), registry, c, r, s) for c, r, s in plan
     ]
+    ctx = multiprocessing.get_context("spawn")  # safe with threads and Qt
+    with ProcessPoolExecutor(max_workers=min(workers, len(jobs)), mp_context=ctx) as pool:
+        for outcome in pool.map(_execute_job, jobs):
+            outcomes.append(outcome)
+            if on_outcome is not None:
+                on_outcome(outcome)
+    return outcomes
 
 
 class ReproductionReport(BaseModel):
@@ -280,6 +368,15 @@ def reproduce_run(
     report.reproduced = outcome.record.result_hash == record.result_hash
     if original is not None and original.values.shape == outcome.result.values.shape:
         report.max_abs_difference = float(np.max(np.abs(original.values - outcome.result.values)))
+    if original is not None:
+        scheme_key = "integration_segment_observations"
+        then = original.metadata.get(scheme_key)
+        now = outcome.result.metadata.get(scheme_key)
+        if then != now:
+            was = "restart at every observation" if then is None else f"{then}-observation segments"
+            report.environment_differences.append(
+                f"engine integration scheme: recorded {was}, current {now}-observation segments"
+            )
     if not report.reproduced:
         report.problems.append("re-executed observations differ from the recorded result")
     return report

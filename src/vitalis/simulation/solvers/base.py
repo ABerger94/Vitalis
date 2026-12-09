@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from enum import StrEnum
 from typing import Protocol
 
@@ -16,6 +17,14 @@ from vitalis.simulation.compiler import CompiledModel
 class SolverKind(StrEnum):
     ODE = "ode"
     STOCHASTIC_SSA = "stochastic_ssa"
+
+
+class SolverInterrupted(Exception):
+    """Raised by an interrupt hook to abandon the current integration segment."""
+
+
+#: Called with the solver's current time (SI); may raise :class:`SolverInterrupted`.
+InterruptHook = Callable[[float], None]
 
 
 class SolverError(RuntimeError):
@@ -73,6 +82,21 @@ class SimulationSolver(Protocol):
 
     def step(self, y: np.ndarray, t: float, t_next: float, rng: np.random.Generator) -> np.ndarray:
         """Advance the SI state ``y`` from ``t`` to ``t_next`` (SI seconds)."""
+        ...
+
+    def advance(
+        self,
+        y: np.ndarray,
+        t: float,
+        times: np.ndarray,
+        rng: np.random.Generator,
+        interrupt: InterruptHook | None = None,
+    ) -> np.ndarray:
+        """Integrate one segment from ``t`` without restarting; return the states at
+        ``times`` (increasing, last = segment end) as an array ``(len(times), n)``.
+
+        ``interrupt(t)`` is called regularly and may raise :class:`SolverInterrupted`.
+        """
         ...
 
     def statistics(self) -> dict[str, int | float]: ...
