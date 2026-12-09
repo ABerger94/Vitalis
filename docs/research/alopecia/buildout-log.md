@@ -50,5 +50,14 @@ identifiers are in [references.md](references.md). No evidence assessment yet.
   CV ≥ 1 with a non-zero mode). Recorded before any fitting: subject 1's renewal
   telogen fraction (≈ 7.5–9.6 %) disagrees with Friedel's 17.8 ± 2.8 %, and its mean
   anagen (16.9 months) is far below the textbook 3 years.
-- Remaining data blockers: more healthy subjects (Courtois full texts), catagen
-  duration, human telogen-effluvium time course, independent held-out targets (≥ 5).
+- The owner cannot obtain the Courtois 1994/1995 full texts or a classic primary TE
+  source. Open-access substitutes found and read: R12 (Monari 2022, prospective, TE lag
+  68.4 days after fever) and R13 (Kazan 2024: SARS-CoV-2 TE lag 64.8 ± 25.6 days; other
+  causes 133.5 ± 5.8 days). Added R12–R14 to the registry (bibliographically verified).
+- **Validation targets frozen** with 4 independent held-out targets (T1, H1–H3) instead
+  of the plan's 5: a recorded deviation. The TE lag is a genuine out-of-sample test:
+  the healthy calibration (C+T ≈ 54 days) predicts it before any TE data are used.
+- Remaining data gaps (reported at the exit gate, not blocking code): one healthy
+  subject only; no catagen duration; no primary TE peak/recovery data; fifth target.
+- Next: A2 code (categorical state, UNIT_POPULATION, STATE_TRANSITION mechanisms,
+  `until` interventions with D3, observables, models, tests).

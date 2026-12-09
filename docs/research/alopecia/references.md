@@ -32,6 +32,9 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
 | R9 | Xing L, Dai Z, Jabbari A, et al. *Alopecia areata is driven by cytotoxic T lymphocytes and is reversed by JAK inhibition.* Nat Med 2014;20(9):1043–1049. | Primary (mouse mechanism; mouse and human skin molecular data; 3 patients treated with ruxolitinib) | **Verified** 2026-12-09 by the project owner (PubMed) | DOI 10.1038/nm.3645 · PMID 25129481 · PMCID PMC4362521 |
 | R10 | Garza LA, Liu Y, Yang Z, et al. *Prostaglandin D2 inhibits hair growth and is elevated in bald scalp of men with androgenetic alopecia.* Sci Transl Med 2012;4(126):126ra34. | Primary (human scalp and mouse) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.1126/scitranslmed.3003122 · PMID 22440736 · PMCID PMC3319975 |
 | R11 | Harries MJ, Paus R. *The pathogenesis of primary cicatricial alopecias.* Am J Pathol 2010;177(5):2152–2162. | Review | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.2353/ajpath.2010.100454 · PMID 20889564 · PMCID PMC2966773 |
+| R12 | Monari P, Gualdi G, Bettoni G, et al. *Post-SARS-CoV-2 Acute Telogen Effluvium: An Expected Complication.* J Clin Med 2022;11(5):1234. | Primary (human, prospective single-centre cohort) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.3390/jcm11051234 · PMID 35268325 · PMCID PMC8911426 |
+| R13 | Kazan D, Özkoca D, Dizen Namdar N. *The Difference Between SARS-CoV-2 Associated Telogen Effluvium and Telogen Effluvium Due to Other Causes.* Dermatol Pract Concept 2024;14(3):e2024170. | Primary (human, retrospective case-control) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | DOI 10.5826/dpc.1403a170 · PMID 39122542 · PMCID PMC11314756 |
+| R14 | Friedel J, Will F, Grosshans E. *[Phototrichogram. Adaptation, standardization and applications].* Ann Dermatol Venereol 1989. | Primary (human; methods with normative values) | Verified 2026-12-09 (Europe PMC; bibliographic only, by the AI assistant) | PMID 2688520 (abstract only read; truncated) |
 
 ### Notes from verification
 
@@ -56,3 +59,17 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
   co-authors. Suitable for calibrating phase durations; its phase-fraction curves come
   from the same follicles and are not independent validation. Details and caveats in
   [follicle-cycle-spec.md](follicle-cycle-spec.md) §3.1.
+- **R12, evidence notes (open-access full text read 2026-12-09):** 96 consecutive
+  patients discharged after SARS-CoV-2 pneumonia (March–April 2020), evaluated monthly
+  by one dermatologist; telogen effluvium in 30 (31.3 %). Mean time from first symptom
+  (fever) to alopecia 68.43 days (women 72.36, men 54.00); no SD reported. The methods
+  say onset was counted from discharge, the results from fever: an inconsistency to
+  carry into any comparison.
+- **R13, evidence notes (open-access full text read 2026-12-09):** 92 adults with
+  telogen effluvium (April–June 2022), 52 SARS-CoV-2-associated (CATE), 40 other causes
+  (TEDOC). Time from trigger to hair-loss complaint: CATE 64.8 ± 25.6 days, TEDOC
+  133.5 ± 5.8 days (as printed; the TEDOC SD is implausibly small for heterogeneous
+  triggers). CATE required a positive PCR within the previous 3 months, which truncates
+  long lags; "complaint" is later than shedding onset.
+- **R14:** the issue/pages and journal details were not returned in full; only the
+  abstract (truncated at 250 words) was read.
