@@ -138,3 +138,18 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
   a parameter source, not a calibration target, and not a validation target, and the one
   claim it proposes stands at status PROPOSED, unclassified pending human review. Captured
   fixtures live in `tests/data/evidence/` so the demo and tests run offline.
+- **R35 (2026-12-10, TD1 held-out target):** JAAD 2021, "Time of onset and duration of
+  post-COVID-19 acute telogen effluvium", *J Am Acad Dermatol* (article
+  S0190-9622(21)02149-6). Values as read from the published summary by a literature scout;
+  only the summary was read. Reports median TE episode duration 47.5 days (IQR 45, range
+  12–100) in patients followed monthly until recovery. Adopted as a **held-out** validation
+  target (TD1, validation-targets.md); post-COVID cohort adopted for TE generally. Not a
+  parameter source. No simulation compared against it in A8.
+- **R36 (2026-12-10, TD2 held-out target):** Damevska et al. 2024, "Telogen effluvium in
+  patients with severe COVID-19", *Acta Dermatovenerol Croat* 32(1):33–38 (PMID 38946185).
+  Values as read from the published summary by a literature scout; only the summary was
+  read. Prospective, 77 severe-COVID inpatients, 53 with TE; complete regrowth 20.7% by 3
+  months, 81% cumulative by 6 months, 7.5% chronic. Adopted as a **held-out** validation
+  target (TD2, validation-targets.md) with the model observable for "complete regrowth"
+  pinned at adoption; post-COVID cohort adopted for TE generally. Not a parameter source.
+  No simulation compared against it in A8.

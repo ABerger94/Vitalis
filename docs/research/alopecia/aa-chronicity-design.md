@@ -1,9 +1,12 @@
 # Design proposal — a per-follicle chronicity / damage variable for alopecia areata
 
-Status: **proposal, not adopted.** Drafted at the A8 docs-first boundary for Alek's
-decision. If adopted it **expands A8 scope** (recorded in the buildout log); it is **not**
-built silently inside A8. The draft validation targets in §4 are **frozen as of this
-commit** and must not change after any chronicity simulation is run.
+Status: **scheduled as its own milestone (owner decision, Alek 2026-12-10).** Confirmed
+**not** inside A8: it changes the areata state space, so the AA targets must be re-frozen
+and the model re-validated — milestone-sized. **Sequenced immediately after A8, before
+A9.** A8's AA worked example runs on the **current** no-memory model with that limitation
+stated in the report. The design below stands as the starting point for that milestone;
+the draft validation targets in §4 are **frozen as of the docs-first commit** and must not
+change after any chronicity simulation is run.
 
 ## 1. The problem Milk's test exposed
 

@@ -128,6 +128,16 @@ Recorded discrepancies:
 
 ## 6. Sensitivity (the result is a test, not an input)
 
+**Setpoint-reading label (D11, added 2026-12-10).** These sensitivities are computed by
+**static parameter overrides** baked in at build, so they are **relative-reading** results
+in the sense of D11: perturbing a parameter that also feeds `reference_growth` moves the
+miniaturization setpoint along with the signal. This is the correct reading for a
+sensitivity of the built model to its own parameters, but it is **not comparable** to
+timed-intervention (absolute-reading) results and must never be averaged or quoted side by
+side with them unlabeled. The `miniaturization.setpoint` row is the exception — it perturbs
+the anchor directly. D11 adopted the absolute reading as the definition of the setpoint;
+that does not change these numbers, it labels them.
+
 Sensitivities are local and normalized (d ln Y / d ln p), with step 0.1. Y is the mean
 diameter after 10 years in the male balding profile, with 1000 follicles and 3
 replicates under common random numbers. The DHT pathway competes with drivers that

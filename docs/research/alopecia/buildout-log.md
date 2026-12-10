@@ -522,4 +522,14 @@ exist. This is the scope expansion flagged in the plan.
 mechanically (calibration-set-only fitting; held-out targets stay held out; TE recovery
 candidates remain not adopted).
 
-**Next:** await Alek's D11 decision and plan acceptance, then A8 code (task #53).
+**Owner rulings (Alek, 2026-12-10).** (1) D11: **ADOPT A (absolute)** — setpoint is a
+follicle property, fixed at build; conditions: band-reporting ×0.85–1.15 stays mandatory
+until the value is anchored, static overrides stay available always labeled `relative`, and
+the A4 model card relabels its override sensitivity as relative-reading (done). (2) AA
+chronicity: **confirmed a separate milestone, sequenced immediately after A8, before A9**;
+A8's AA example runs on the current no-memory model with the limitation stated. (3) TD1/TD2:
+**ADOPTED as held-out** (R35/R36), TD2's "complete regrowth" observable pinned at adoption;
+no comparison runs in A8. (4) `sprint-a8-plan.md` **signed off**, with active experiment
+selection protected if any discovery extension must slip.
+
+**Next:** A8 code under the signed-off plan (task #53); report at the exit gate.

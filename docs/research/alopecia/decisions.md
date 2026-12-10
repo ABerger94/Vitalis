@@ -280,11 +280,13 @@ as validation.
 **Would change if:** the project adds a reviewed ingestion mode where a trusted curator's
 action (still an A1 review record) is captured at ingest time, or needs derived
 quantities computed from raw matrices — both extend this pipeline rather than bypass it.
-## D11 — AGA setpoint semantics: absolute vs relative (PROPOSED 2026-12-10, awaiting Alek)
+## D11 — AGA setpoint semantics: absolute vs relative (ADOPTED 2026-12-10, owner decision)
 
-**Status: proposal for the owner's decision. Not adopted.** Until Alek decides, the
-interim rule below is in force (A8 enforces it). This records the question, a proposed
-default, and the reasoning — it does not settle it.
+**Status: ADOPTED — option A (absolute), by the owner (Alek, 2026-12-10).** The setpoint
+is a follicle property, fixed at build. Timed interventions run under the absolute reading
+by construction; the relative reading is an artifact of static overrides recomputing the
+anchor. The proposal and reasoning below stand as the record; the owner's ruling and its
+conditions are at the end of this entry.
 
 **The question (findings-2026-12-09.md §4).** The AGA miniaturization setpoint is the
 growth signal of the threshold follicle, computed in `build_aga` from `reference_growth`
@@ -340,13 +342,25 @@ question**, flagged here, not settled by D11.
 - **(C) Keep both as first-class**, always labeled, decide per question. Heavier on the
   reporting surface but commits to nothing.
 
-**Interim rule (in force until Alek decides, enforced by A8).**
+**Owner ruling (Alek, 2026-12-10): ADOPT A (absolute), with conditions.**
+Adopting A settles the *definition* of the setpoint, not its *value*.
+
+- **(a) Band-reporting stays mandatory.** AGA intervention results report across the
+  setpoint band ×0.85–1.15 (relative to the built value) until the value is empirically
+  anchored. The definition is now fixed; the value is not, so the band remains.
+- **(b) Static overrides remain available, always labeled `relative`.** They are never
+  mixed with absolute-reading results — reports keep them in separate labeled blocks.
+- **(c) A4 model-card relabel.** The A4 model card marks its override-based sensitivity
+  results as **relative-reading** (a relabel note, not a re-run).
+
+**Rules now in force (enforced by A8).**
 - Every AGA intervention/override result carries a mandatory `setpoint_reading` label,
-  `absolute` or `relative`.
+  `absolute` or `relative`, plus the ×0.85–1.15 band per (a).
 - Results from the two readings are **never averaged** and **never quoted side by side
   unlabeled**; reports group by reading and print the label on every row.
 - Worked examples run under the reading their perturbation `kind` dictates (timed →
   absolute; static rule-parameter override → relative) and state it.
 
-**Would change if:** Alek picks (B) or (C), or the reversal question is answered — each
-reopens this entry.
+**Would reopen if:** the owner revisits A, or the reversal question (a growth term > 1 for
+follicles whose signal recovers) is answered — that remains a separate open design item,
+not settled by D11.
