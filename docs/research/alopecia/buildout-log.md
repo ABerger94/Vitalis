@@ -483,3 +483,43 @@ marks nothing accepted (D10).
 **Next:** A8 (interventions + discovery), carrying forward the findings-note lessons the
 A7 audit now enforces mechanically (calibration-set-only fitting; held-out targets stay
 held out; TE recovery candidates remain not adopted until registered as held-out targets).
+
+## A8 — Interventions and discovery (docs-first boundary, 2026-12-10)
+
+**Docs-first deliverables written, no A8 code yet** (reporting at the boundary as asked):
+
+- `sprint-a8-plan.md`: intervention-contract design (a provenance-bearing description that
+  compiles down to the existing `Intervention` events and `ExperimentCondition` overrides —
+  no second experiment system); the eight perturbation types mapped to existing model
+  handles with their timed/static nature; discovery extensions (global sensitivity,
+  uncertainty propagation, multi-objective, model comparison, robustness, combination
+  analysis, active experiment selection); the multi-criteria ranking rule (no single
+  composite; a poorly-supported large effect cannot outrank a robust smaller one without a
+  written explanation); and the language rule (no "treatment"/"therapy"/"effective" except
+  in explicit negation, enforced by a test).
+- `decisions.md` **D11** (PROPOSED, awaiting Alek): AGA setpoint semantics, absolute vs
+  relative. Proposes **absolute** as the default with reasoning, lists options A/B/C, and
+  states the interim rule A8 enforces — every AGA result carries a mandatory
+  `setpoint_reading` label, and the two readings are never averaged or quoted side by side
+  unlabeled. The "shrunk follicle never regrows" reversal question is flagged as a separate
+  open design item, not settled.
+- `aa-chronicity-design.md`: a per-follicle chronicity/damage variable for areata, to give
+  the model the memory Milk's JAK-timing test showed it lacks (start time changes nothing:
+  no damage accumulator, quasi-steady signals D8, non-scarring). Draft validation targets
+  CH1–CH3 (duration→response gradient) **frozen 2026-12-10, held-out candidates, NOT in the
+  trusted registry, NOT compared** until adopted.
+- `validation-targets.md`: TE recovery **adoption draft** (TD1 JAAD 2021 median 47.5 d;
+  TD2 Damevska 2024 81% regrowth by 6 mo) in registry format, **NOT ADOPTED, NOT compared**;
+  adoption is Alek's decision.
+
+**Scope decision (AA chronicity).** Adding the chronicity variable is a **model change**
+to areata with its own freeze-before-code targets and exit gate — a milestone-sized unit,
+**not** a rider on A8. It is **not built inside A8**. Recommendation: a separate milestone
+(A8.5 or folded into A9), scheduled by Alek. A8 proceeds as planned on the models as they
+exist. This is the scope expansion flagged in the plan.
+
+**Carried forward unchanged:** the findings-note lessons the A7 audit now enforces
+mechanically (calibration-set-only fitting; held-out targets stay held out; TE recovery
+candidates remain not adopted).
+
+**Next:** await Alek's D11 decision and plan acceptance, then A8 code (task #53).

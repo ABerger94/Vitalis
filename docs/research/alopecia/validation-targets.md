@@ -113,3 +113,49 @@ text or only the abstract was read.
   baricitinib, ruxolitinib or tofacitinib, and no dose is represented.
 - Patient heterogeneity (responders and non-responders) is outside the model. Only
   the median-patient mapping above is compared.
+
+## Adoption draft — TE recovery candidate targets (NOT ADOPTED, prepared 2026-12-10)
+
+**Status: ADOPTION DRAFT ONLY. These are NOT part of the frozen registry above.**
+Adoption is the owner's decision (findings-2026-12-09.md §3). Until Alek enters them
+through the freeze/adoption process, **no simulation is compared against them**, and they
+do not count toward any exit gate. They are written here, in the registry format, only so
+the endpoint definitions are ready for his decision. They would enter as **held-out**
+targets if adopted. Sources are literature-scout values as read from the cited published
+summaries; neither is yet registered in `references.md`.
+
+### Endpoint definitions (what a model observable would have to match, if adopted)
+
+- **TE episode duration** (for TD1): model time from the shedding-rate peak to recovery,
+  where recovery uses the codebase convention already in `shedding_response` — the first
+  interval where the excess shedding rate over control stays at or below 3 Poisson SE of
+  the control expectation for 4 consecutive intervals (28 days). This matches the model's
+  existing, measured recovery observable (~94 days after a single trigger; findings §5).
+  Note the unit mismatch to resolve before adoption: the JAAD endpoint is *shedding-episode
+  duration* measured clinically (monthly follow-up, ~30-day resolution), not the
+  peak-to-recovery interval as defined here; the two are close but not identical.
+- **Complete regrowth** (for TD2): requires a **visible-hair observable** the model does not
+  yet define — regrowth is later than cessation of shedding. A hair-bearing-follicle
+  fraction returning to within a stated band of its pre-trigger baseline would be the
+  analogue, but the band and the emergence delay (a re-entered anagen follicle shows a
+  visible hair only weeks later) must be fixed **before** adoption, not after. Flagged as
+  blocked on that definition.
+
+### Draft targets
+
+| # | Quantity | Value (as read) | Context | Method | Source (what was read) | Acceptance criterion (if adopted) | Set |
+|---|---|---|---|---|---|---|---|
+| TD1 | Median duration of acute TE episode | median **47.5 days** (IQR 45, range 12–100) | human scalp, post-COVID-19 acute TE; only patients followed monthly until recovery eligible; small brief-report cohort | prospective, monthly follow-up to recovery | JAAD 2021, "Time of onset and duration of post-COVID-19 acute telogen effluvium" (S0190-9622(21)02149-6) — published summary | model's peak-to-recovery interval (above) lies within the IQR of 47.5 days, once the duration-vs-episode-duration definition mismatch is resolved | **candidate held-out (NOT ADOPTED)** |
+| TD2 | Cumulative complete regrowth after acute TE | **81%** by 6 months (20.7% by 3 months; 7.5% chronic) | human, 77 severe-COVID inpatients, 53 with TE; prospective | clinical assessment of regrowth at 3 and 6 months | Damevska et al. 2024, *Acta Dermatovenerol Croat* 32(1):33–38 (PMID 38946185) — published summary | **blocked**: needs a visible-hair observable definition (above) frozen before any comparison; endpoint is regrowth, later than shedding cessation | **candidate held-out (NOT ADOPTED, def. pending)** |
+
+### Why not adopted now
+
+- Adoption is Alek's call, and the frozen rule requires it to happen **before** any
+  comparison, so that agreement cannot be manufactured post hoc.
+- TD1 has a real definition mismatch (clinical episode duration vs the model's
+  peak-to-recovery interval) to settle first.
+- TD2 needs a visible-hair observable the model does not have; defining it after seeing
+  results would defeat the held-out discipline.
+- The still-unfilled gap from A2 — a human TE **shedding-rate / phase-fraction time
+  course** from a primary source (the "peak" half) — remains open; these two endpoints do
+  not fill it.

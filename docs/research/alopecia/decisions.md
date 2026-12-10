@@ -280,3 +280,73 @@ as validation.
 **Would change if:** the project adds a reviewed ingestion mode where a trusted curator's
 action (still an A1 review record) is captured at ingest time, or needs derived
 quantities computed from raw matrices — both extend this pipeline rather than bypass it.
+## D11 — AGA setpoint semantics: absolute vs relative (PROPOSED 2026-12-10, awaiting Alek)
+
+**Status: proposal for the owner's decision. Not adopted.** Until Alek decides, the
+interim rule below is in force (A8 enforces it). This records the question, a proposed
+default, and the reasoning — it does not settle it.
+
+**The question (findings-2026-12-09.md §4).** The AGA miniaturization setpoint is the
+growth signal of the threshold follicle, computed in `build_aga` from `reference_growth`
+under the model's parameters. Two routes to the *same* nominal perturbation (reduce the
+DHT signal 70% from month 0) disagree qualitatively:
+
+- **Timed intervention** (systemic exposure set to 0.3 at a start time): the setpoint is
+  **fixed at build** — an *absolute* reading. Exposure is not an input to
+  `reference_growth`, so the anchor does not move. Result: ~100% functional at 20 y.
+- **Static override** (`androgen_conversion.k = 0.3` baked in at build): the setpoint is
+  **recomputed** under the changed parameter — a *relative* reading. Because the
+  conversion constant also enters `reference_growth`, the anchor moves with the signal and
+  the protective effect is mostly cancelled (growth saturates in DHT). Result: ~57.7%
+  functional, barely above untreated (42.8%).
+
+The model implements **both**, chosen implicitly by the route taken. A8's intervention
+framework must not keep choosing silently.
+
+**Proposed default: the *absolute* reading** — the setpoint is an intrinsic per-follicle
+susceptibility threshold, fixed at build; interventions act on signals, not on the
+threshold. Reasoning:
+
+1. **Biology.** The miniaturization threshold is most naturally a property of the
+   follicle's own machinery (the signaling level at which the shrink program engages), not
+   a rank recomputed against the current population. An androgen-lowering perturbation
+   changes the follicle's *signal*, not its intrinsic threshold.
+2. **Interpretability + timing.** Only the absolute reading admits a start time; the
+   relative reading (a static override) has no timing, so dose-response and timed-delay
+   questions are only askable under the absolute reading.
+3. **Direction of the known clinical fact** (stated as direction only, not as a model
+   claim): lowering androgen signaling is *preventive* in AGA. The absolute reading
+   reproduces that direction; the relative reading nearly cancels it, which the finding
+   attributes to the anchor-moving artifact of computing the setpoint from the very
+   parameter being overridden.
+4. **The relative behavior is partly an artifact.** It appears only when the overridden
+   parameter also feeds `reference_growth`; exposure (the clean lever) shows no such
+   artifact. That argues the relative reading is a side effect of the build recipe, not a
+   modeled biological choice.
+
+**Consequence to decide alongside (not decided here).** Under the absolute reading, diameter
+and anagen updates at re-entry multiply by min(1, g/setpoint) ≤ 1, so **a shrunk follicle
+never regrows** — the perturbation is purely preventive, and the entire cost of delay is
+the follicles that crossed before the start. Whether reversal belongs in the model (a
+growth term > 1 for follicles whose signal recovers) is a **separate open design
+question**, flagged here, not settled by D11.
+
+**Options for Alek.**
+- **(A) Adopt absolute as the default** (recommended). Static overrides that move the
+  anchor are either forbidden for AGA or must carry the `relative` label explicitly.
+- **(B) Adopt relative.** Then the setpoint is a population rank; timed interventions need
+  a different anchor definition, and the "preventive" direction weakens — a larger
+  modeling change.
+- **(C) Keep both as first-class**, always labeled, decide per question. Heavier on the
+  reporting surface but commits to nothing.
+
+**Interim rule (in force until Alek decides, enforced by A8).**
+- Every AGA intervention/override result carries a mandatory `setpoint_reading` label,
+  `absolute` or `relative`.
+- Results from the two readings are **never averaged** and **never quoted side by side
+  unlabeled**; reports group by reading and print the label on every row.
+- Worked examples run under the reading their perturbation `kind` dictates (timed →
+  absolute; static rule-parameter override → relative) and state it.
+
+**Would change if:** Alek picks (B) or (C), or the reversal question is answered — each
+reopens this entry.
