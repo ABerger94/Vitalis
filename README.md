@@ -10,7 +10,8 @@ Every simulation is reproducible, and every conclusion keeps its assumptions and
 - Alopecia research direction: [`docs/research/alopecia/specification.md`](docs/research/alopecia/specification.md);
   campaign plan [`full-buildout-plan.md`](docs/research/alopecia/full-buildout-plan.md),
   progress in [`buildout-log.md`](docs/research/alopecia/buildout-log.md); model cards in
-  [`models/`](docs/research/alopecia/models/) (androgenetic alopecia, alopecia areata, scarring alopecias and anagen effluvium: unvalidated research models)
+  [`models/`](docs/research/alopecia/models/) (androgenetic alopecia, alopecia areata, scarring alopecias and anagen effluvium: unvalidated research models);
+  evidence ingestion and calibration in [`evidence-pipeline.md`](docs/research/alopecia/evidence-pipeline.md)
 - Engine sprints: [`docs/development/sprint-08-plan.md`](docs/development/sprint-08-plan.md)
   (previous: [`sprint-07`](docs/development/sprint-07-plan.md),
   [`sprint-06`](docs/development/sprint-06-plan.md),

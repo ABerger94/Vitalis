@@ -648,6 +648,34 @@ def cmd_gui(args: argparse.Namespace) -> int:
     return run_gui(args.project)
 
 
+def cmd_evidence_demo(args: argparse.Namespace) -> int:
+    """Run the A7 evidence pipeline on a real dataset: ingest, normalize, QC, propose
+    claims, and audit the healthy model's calibration."""
+    from vitalis.evidence.demo import GEO_UID, PUBLICATION_PMID, format_demo, run_pipeline_demo
+    from vitalis.evidence.ingestion import (
+        RecordingTransport,
+        UrllibTransport,
+        europepmc_url,
+        geo_series_url,
+    )
+
+    if args.offline:
+        base = Path(args.fixtures)
+        transport: object = RecordingTransport(
+            {
+                geo_series_url(GEO_UID): (base / "geo_gse66664.json").read_bytes(),
+                europepmc_url(PUBLICATION_PMID): (
+                    base / f"europepmc_{PUBLICATION_PMID}.json"
+                ).read_bytes(),
+            }
+        )
+    else:
+        transport = UrllibTransport()
+    result = run_pipeline_demo(transport=transport)  # type: ignore[arg-type]
+    print(format_demo(result))
+    return 0 if result.quality.passed and result.audit.clean else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="vitalis", description=__doc__)
     p.add_argument("--version", action="version", version=f"vitalis {__version__}")
@@ -666,6 +694,19 @@ def build_parser() -> argparse.ArgumentParser:
     hd.add_argument("--follicles", type=int, default=10_000)
     hd.add_argument("--replicates", type=int, default=2)
     hd.set_defaults(func=cmd_hair_demo)
+
+    ed = sub.add_parser(
+        "evidence-demo",
+        help="run the A7 evidence pipeline on a real dataset (ingest, QC, propose, audit)",
+    )
+    ed.add_argument("--offline", action="store_true", help="use bundled fixtures, no network")
+    ed.add_argument(
+        "--fixtures",
+        type=Path,
+        default=Path("tests/data/evidence"),
+        help="fixtures directory for --offline",
+    )
+    ed.set_defaults(func=cmd_evidence_demo)
 
     r = sub.add_parser("runs", help="list runs in a project")
     r.add_argument("project", type=Path)

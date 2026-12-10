@@ -240,3 +240,43 @@ and existing models stay bit-identical.
 stays high after its driver falls). That needs environment dynamics, which D4/D8 exclude
 today; a module needing it should revisit D4, D8 and D9 together.
 
+## D10 — Ingestion proposes; humans accept; calibration is audited against a frozen set (decided 2026-12-10, implementer default for A7)
+
+Recorded by the implementer under the plan's rules; the owner may revise it.
+
+A7 brings outside data into the engine. The risk is that automated ingestion quietly
+manufactures trusted biology — by asserting what a paper "shows", by letting repetition
+stand in for evidence, or by fitting a parameter to a target and then citing that target
+as validation.
+
+**Decision.** Three rules, enforced in code, not just prose.
+
+- **Ingestion only proposes.** Every automated claim is born at status `PROPOSED` and can
+  only become trusted through an A1 human review record. No code path in
+  `evidence/claims.py` yields `ACCEPTED`. Automated bibliographic verification asserts
+  identifier identity only (`verified_by = "automated ingestion (bibliographic identity
+  only)"`); it never touches `supported_claims`. `classify()` requires a context and never
+  returns `ESTABLISHED_HUMAN` — "established in humans" is a human judgment. A record with
+  no context is left *unclassified*, not guessed.
+- **Repetition never promotes; conflict is preserved.** The dataset registry is idempotent
+  for an identical record but raises `DatasetConflict` on a different record under the same
+  id, and keeps versions side by side. Proposing the same claim twice yields two proposals,
+  never a stronger status.
+- **Calibration is fit against the frozen calibration set only, and audited.** Fitted
+  values are written back as parameter sources carrying `CalibrationProvenance` (method,
+  dataset, date) with uncertainty as a **range**, never a fake-exact point.
+  `audit_parameter_sources` flags any evidence-backed or calibrated parameter that cites an
+  id outside the calibration set. This is the mechanical form of the findings-note lesson:
+  do not tune to a target and then cite it as validation; held-out targets stay held out.
+
+**Consequences.**
+- The exit-gate demo (GSE66664, `evidence-demo`) can show a real dataset flowing
+  ingest → normalize → proposal → visible PROPOSED state with full provenance, and a CLEAN
+  audit of the healthy cycle, without any of it becoming trusted biology.
+- Schema growth is additive: the new `EvidenceContext` fields and the `calibration` field
+  on `ParameterSource` are omitted when unset, so existing content hashes stay
+  bit-identical and no parallel schema is introduced.
+
+**Would change if:** the project adds a reviewed ingestion mode where a trusted curator's
+action (still an A1 review record) is captured at ingest time, or needs derived
+quantities computed from raw matrices — both extend this pipeline rather than bypass it.

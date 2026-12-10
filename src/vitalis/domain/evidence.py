@@ -59,6 +59,11 @@ class PublicationKind(StrEnum):
     CLINICAL_STUDY = "clinical_study"
 
 
+#: Context fields added in Sprint A7; omitted from documents when unset so that contexts
+#: written before A7 keep their content hashes.
+_OPTIONAL_CONTEXT_FIELDS = ("disease_subtype", "biological_population", "conditions")
+
+
 class EvidenceContext(BaseModel):
     """The biological context a finding was observed in. Findings from human scalp,
     mouse dorsal skin and cultured cells are different evidence and must stay apart."""
@@ -77,6 +82,19 @@ class EvidenceContext(BaseModel):
     effect_direction: Literal["increase", "decrease", "no_change", "mixed"] | None = None
     effect_size: str | None = None  # value with units, e.g. "2.3-fold" or "-40 %"
     uncertainty: str | None = None
+    # Added in Sprint A7 (Phase 0 evidence-context schema). Omitted from documents when
+    # unset so that existing contexts keep their content hashes (additive only).
+    disease_subtype: str | None = None  # e.g. "lichen planopilaris" within cicatricial alopecia
+    biological_population: str | None = None  # cohort, strain or cell line, e.g. "C3H/HeJ"
+    conditions: str | None = None  # experimental conditions, e.g. "IFN-gamma 50 IU/mL, 4 days"
+
+    @model_serializer(mode="wrap")
+    def _omit_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        for name in _OPTIONAL_CONTEXT_FIELDS:
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
 
 
 class BibliographicVerification(BaseModel):
