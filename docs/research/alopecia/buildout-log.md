@@ -533,3 +533,49 @@ no comparison runs in A8. (4) `sprint-a8-plan.md` **signed off**, with active ex
 selection protected if any discovery extension must slip.
 
 **Next:** A8 code under the signed-off plan (task #53); report at the exit gate.
+
+## A8 — Interventions + discovery (code), 2026-12-10
+
+Built on the signed-off plan. No second experiment system: every intervention and
+combination runs through `ExperimentDefinition` / `ExperimentCondition`.
+
+- **Contract.** `domain/intervention.py`: `InterventionContract` (frozen, `extra="forbid"`,
+  omit-when-unset serializer so existing hashes are untouched) with the required
+  provenance fields, the eight-way `PerturbationType`, `InterventionKind` (timed/static),
+  `SetpointReading` (D11), `ValidationStatus` (never `validated`), `DoseResponsePoint`,
+  `OffTargetEffect`, `forbidden_language()` (language rule, line-based with negation
+  markers), and `combine()` (merges pieces; raises on a conflicting override or on mixing
+  setpoint readings). A validator enforces timed-xor-static and the language rule.
+- **Discovery extensions** (`discovery/`), each a pure function of a `predict` callable so
+  it tests on a cheap surrogate and reuses on the real model via
+  `evaluator.py::ModelEvaluator`: `global_sensitivity.py` (Sobol S1/ST + bootstrap SE),
+  `uncertainty.py` (Monte-Carlo propagation to a distribution, never a point),
+  `multi_objective.py` (Pareto front), `comparison.py` (model comparison),
+  `robustness.py` (fragility from paired samples), `combinations.py`
+  (additive/synergy/sub-additive/antagonism), `active_selection.py` (cheapest
+  discriminating experiment — *protected*), `ranking.py` (multi-criteria, no single
+  composite; mandatory written explanation on any effect-vs-support inversion; the
+  not-separated band uses combined SE in **quadrature**, and an always-present
+  `order_rationale`).
+- **Worked examples** (`biology/hair/interventions/`): one per family
+  (`aga`/`areata`/`effluvium`) built on `worked_example.py`, each baseline + two singles +
+  combination, reporting effects, uncertainty (replicate spread + optional parameter
+  propagation), evidence quality, off-target observables, combination interaction, and the
+  ranking rationale. AGA carries the D11 absolute reading and the mandatory ×0.85–1.15
+  band; areata states the no-memory limitation; effluvium reports but does not score the TE
+  observable against TD1/TD2.
+- **CLI.** `vitalis intervention-demo <family>` renders a worked-example report.
+- **Tests.** `tests/unit/test_intervention_contract.py`,
+  `tests/unit/test_discovery_algorithms.py` (surrogates), and
+  `tests/scientific/test_intervention_examples.py` (tiny-scale exit-gate run + the language
+  rule over rendered reports).
+- **Doc.** `interventions.md` (this milestone's reference), including the three places the
+  code departs from the plan sketch (language-test file name; AGA second lever is
+  `latency_exit.mean` not the bridged `anagen_exit.mean`; effluvium recovery lever is
+  `matrix_recovery.rate`).
+
+**Exit-gate status:** three worked examples run end to end; each report carries
+uncertainty, evidence quality and off-target observables; the ranking rationale is always
+present and the mandatory demotion explanation is exercised by the areata example (the
+combination's larger-but-weaker-evidence effect is demoted below the single JAK lever with
+a written reason). Active experiment selection shipped (not slipped).

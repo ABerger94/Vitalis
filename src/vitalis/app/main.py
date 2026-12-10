@@ -676,6 +676,25 @@ def cmd_evidence_demo(args: argparse.Namespace) -> int:
     return 0 if result.quality.passed and result.audit.clean else 1
 
 
+def cmd_intervention_demo(args: argparse.Namespace) -> int:
+    """Run an A8 intervention worked example (baseline vs intervention vs combination) for
+    one disease family and print the report: predicted effects, uncertainty, evidence
+    quality, off-target observables, the combination interaction, and the candidate ranking
+    with its order rationale. These are research-model perturbations, not clinical acts."""
+    from vitalis.biology.hair.interventions import EXAMPLES, build_example, render_report
+    from vitalis.biology.hair.interventions.worked_example import run_worked_example
+
+    if args.family not in EXAMPLES:
+        print(f"unknown family '{args.family}'; choose from {sorted(EXAMPLES)}", file=sys.stderr)
+        return 2
+    kwargs: dict[str, object] = {"replicates": args.replicates, "base_seed": args.seed}
+    if args.follicles is not None:
+        kwargs["follicles"] = args.follicles
+    spec = build_example(args.family, **kwargs)
+    print(render_report(run_worked_example(spec)))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="vitalis", description=__doc__)
     p.add_argument("--version", action="version", version=f"vitalis {__version__}")
@@ -881,6 +900,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--volume", type=float, default=1.0, help="compartment volume in litres (default 1)"
     )
     esb.set_defaults(func=cmd_export_sbml)
+
+    idm = sub.add_parser(
+        "intervention-demo",
+        help="run an A8 intervention worked example (baseline/intervention/combination)",
+    )
+    idm.add_argument("family", choices=["aga", "areata", "effluvium"])
+    idm.add_argument(
+        "--follicles", type=int, default=None, help="override the family's default cohort size"
+    )
+    idm.add_argument("--replicates", type=int, default=2)
+    idm.add_argument("--seed", type=int, default=11, help="base seed (common random numbers)")
+    idm.set_defaults(func=cmd_intervention_demo)
 
     g = sub.add_parser("gui", help="open the desktop application")
     g.add_argument("project", type=Path, nargs="?")
