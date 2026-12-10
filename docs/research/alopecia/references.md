@@ -125,3 +125,16 @@ Nothing marked *unverified* may set a model parameter or support a mechanism's r
   framing and timing. Each carries a species- or organ-transfer annotation on the citing
   binding. None is a parameter source or a validation target.
 
+- **R34 (2026-12-10, A7 ingestion demo):** the end-to-end evidence-pipeline demo
+  (`evidence-pipeline.md`, `python -m vitalis evidence-demo`) uses one real published
+  dataset: **GSE66664** (NCBI GEO) — microarray transcriptomes (platform GPL10558, 140
+  samples, *Homo sapiens*) of dermal-papilla cells from balding vs non-balding scalp,
+  submitted 2016-04-20 — and its linked publication **PMID 27060448**, *Differential
+  Expression between Human Dermal Papilla Cells from Balding and Non-Balding Scalps
+  Reveals New Candidate Genes for Androgenetic Alopecia*, J Invest Dermatol 2016 (DOI
+  10.1016/j.jid.2016.03.032). The identifiers were fetched and verified bibliographically
+  (identity only) through Europe PMC and NCBI eutils; only metadata was ingested (no
+  expression matrix). It is used **only** to demonstrate the ingestion pipeline: it is not
+  a parameter source, not a calibration target, and not a validation target, and the one
+  claim it proposes stands at status PROPOSED, unclassified pending human review. Captured
+  fixtures live in `tests/data/evidence/` so the demo and tests run offline.

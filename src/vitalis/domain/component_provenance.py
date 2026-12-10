@@ -12,6 +12,7 @@ them voids a review of the component.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, ClassVar, Literal
 from uuid import UUID
 
@@ -34,20 +35,60 @@ class ReferenceContext(BaseModel):
     anatomical_site: str | None = None
 
 
+class CalibrationProvenance(BaseModel):
+    """How a parameter value was fitted to a calibration target (Sprint A7).
+
+    Carries the method, the calibration dataset/target it was fitted against, when, and
+    the fitted uncertainty as a range - never a point value pretending to be exact. Only
+    the calibration set is ever used for fitting; held-out targets are never fitted."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    method: str = Field(min_length=1)
+    dataset_id: str = Field(min_length=1)  # stable calibration target / dataset id
+    fitted_at: datetime
+    value_low: float | None = None  # lower bound of the fitted uncertainty range
+    value_high: float | None = None  # upper bound of the fitted uncertainty range
+    objective: str | None = None
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def _range(self) -> CalibrationProvenance:
+        lo, hi = self.value_low, self.value_high
+        if (lo is None) != (hi is None):
+            raise ValueError("give both value_low and value_high, or neither")
+        if lo is not None and hi is not None and lo > hi:
+            raise ValueError("value_low must not exceed value_high")
+        return self
+
+
 class ParameterSource(BaseModel):
-    """Evidence for a parameter value, or the explicit assumption it rests on."""
+    """Evidence for a parameter value, or the explicit assumption it rests on.
+
+    A fitted value also carries :class:`CalibrationProvenance` describing the fit; the
+    evidence it names is the calibration dataset it was fitted against."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     evidence_ids: tuple[UUID, ...] = ()
     assumption: str | None = None
+    calibration: CalibrationProvenance | None = None  # Sprint A7; omitted when unset
 
     @model_validator(mode="after")
     def _one(self) -> ParameterSource:
         has_assumption = bool((self.assumption or "").strip())
         if bool(self.evidence_ids) == has_assumption:
             raise ValueError("a parameter source names evidence or an assumption (exactly one)")
+        if self.calibration is not None and not self.evidence_ids:
+            raise ValueError("a fitted parameter names the calibration dataset in evidence_ids")
         return self
+
+    @model_serializer(mode="wrap")
+    def _omit_calibration(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if self.calibration is None:
+            data.pop("calibration", None)
+        return data
 
 
 class EvidenceAssessment(BaseModel):

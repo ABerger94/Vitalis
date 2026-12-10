@@ -409,3 +409,77 @@ directions/natural history only, every rate an assumption).
 **Next:** A7 (evidence ingestion and calibration), carrying the findings-note lessons
 (anchor/band the AGA threshold; do not tune to C2 then cite C2; TE recovery candidates
 stay not adopted until registered as held-out targets).
+- Merged to `main` as PR #11 (2026-12-09). Full suite on the merge: 457 passed,
+  1 skipped.
+
+## A7 — Evidence ingestion and calibration
+
+**Goal.** Bring real outside data into the engine with full provenance, make automated
+extraction *propose* (never trust) claims, and add calibration tooling that fits against
+the frozen calibration set only — all demonstrated end-to-end on one real dataset. See
+D10 and `evidence-pipeline.md`.
+
+**Evidence schema completion (additive, hashes bit-identical).**
+- `domain/evidence.py`: three optional `EvidenceContext` fields (disease subtype,
+  biological population, conditions) added to reach the Phase 0 schema, with a serializer
+  that omits them when unset so existing content hashes are unchanged.
+- `domain/component_provenance.py`: new `CalibrationProvenance` (method, dataset, fit time,
+  `value_low`/`value_high` range) and a `calibration` field on `ParameterSource`, both
+  omitted when unset. A fitted parameter must name its calibration dataset in
+  `evidence_ids`.
+
+**Ingestion pipeline (`src/vitalis/evidence/`).**
+- `provenance.py`: `SourceProvenance`, `DataLayer` (raw/normalized/derived),
+  `Transformation`; raw payload hash kept so layers stay distinguishable.
+- `ingestion.py`: `Transport` protocol with a live `UrllibTransport` (proxy + CA bundle,
+  generic User-Agent, https-only) and a fixture-backed `RecordingTransport`; deterministic
+  Europe PMC and GEO URL builders.
+- `normalization.py`: `normalize_europepmc` → `EvidenceRecord` with bibliographic-identity
+  verification only (no claim, empty `supported_claims`); `normalize_geo` → normalized
+  `DatasetRecord` (metadata only, transformation history, missing-data policy).
+- `datasets.py`: idempotent `DatasetRegistry`, `DatasetConflict` on a different record
+  under the same id, versions preserved side by side.
+- `claims.py`: eight distinct evidence classes; `classify()` requires a context and never
+  returns `ESTABLISHED_HUMAN`; `propose_claims` emits claims at status PROPOSED, left
+  unclassified when there is no context; repetition never promotes.
+- `quality.py`: `qc_dataset` — nine checks on a normalized dataset record.
+- `calibration.py`: `fit_parameter` (bounded, uncertainty as a range) with a
+  `FitResult.provenance()` writing back a calibration-sourced `ParameterSource`;
+  `audit_parameter_sources` flags any parameter citing outside the calibration set.
+- `demo.py` + CLI `evidence-demo`: the full chain on one dataset.
+
+**Exit gate met.** `python -m vitalis evidence-demo --offline --fixtures tests/data/evidence`
+runs the real dataset **GSE66664** (balding vs non-balding dermal papilla, NCBI GEO) with
+its linked publication (PMID 27060448, JID 2016) end-to-end: dataset with full provenance
+→ bibliographically verified publication → QC PASS (9 checks) → one claim at status
+PROPOSED, unclassified pending review → **CLEAN** calibration audit of the healthy cycle
+(4 evidence-backed parameters resting on calibration source C1/R2 only, 4 assumptions,
+0 offenders). A negative control with an empty calibration set flags all four evidence
+parameters as offenders, so the audit is doing real work. References R34.
+
+**Hard rule enforced in code.** Automated ingestion only proposes; a claim becomes trusted
+only through an A1 human review record. The AI assistant creates no review records and
+marks nothing accepted (D10).
+
+**Tests.**
+- `tests/unit/test_evidence_schema.py` (6): additive context fields omitted-when-unset and
+  hash-stable; `CalibrationProvenance` range validation; `ParameterSource` calibration
+  xor/validator rules.
+- `tests/integration/test_evidence_pipeline.py` (7): GEO normalize + provenance layers,
+  publication bibliographic verification, registry idempotency + conflict, QC pass, claims
+  only ever PROPOSED, repetition does not promote, full offline demo.
+- Captured real fixtures in `tests/data/evidence/` (GEO esummary + Europe PMC core JSON)
+  keep the suite offline. A1–A6 digests and suites unchanged.
+
+**Deviations from the plan.**
+- GEO ingestion is metadata only (no expression matrix / derived layer yet); the record
+  states this in its `units` field. The `derived` layer exists in the schema for later
+  milestones.
+- The dataset registry covers the registry/provenance/QC contract for all source types;
+  only the GEO path has a live normalizer at this milestone. Other source types
+  (single-cell, spatial, proteomics, pathway DBs, trial results) register through the same
+  `DatasetRecord` contract when their normalizers land.
+
+**Next:** A8 (interventions + discovery), carrying forward the findings-note lessons the
+A7 audit now enforces mechanically (calibration-set-only fitting; held-out targets stay
+held out; TE recovery candidates remain not adopted until registered as held-out targets).
